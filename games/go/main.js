@@ -80,7 +80,10 @@ const elements = {
   actionFeedback: document.querySelector("#action-feedback"),
   board: document.querySelector("#board"),
   boardShell: document.querySelector(".board-shell"),
-  bowls: [document.querySelector("#black-bowl"), document.querySelector("#white-bowl")],
+  bowls: [
+    document.querySelector("#black-bowl"),
+    document.querySelector("#white-bowl"),
+  ],
   dragStone: document.querySelector("#drag-stone"),
   confirmMove: document.querySelector("#confirm-move"),
   table: document.querySelector("#table-layout"),
@@ -326,12 +329,19 @@ const goAi = createGoAiController({
     renderAiFeedback();
   },
 });
-const recordReview = createGoRecordReview({ root: elements.gameScreen,
-  enabled: Boolean(GO_AI_MODELS.b18), onSelect: showReplayFrame,
+const recordReview = createGoRecordReview({
+  root: elements.gameScreen,
+  enabled: Boolean(GO_AI_MODELS.b18),
+  onSelect: showReplayFrame,
   beforeAnalysis: () => goAi.destroy(),
   onSave(analysis) {
     const records = historyStore.load();
-    const next = updateGoRecordAnalysis(records, reviewingRecord?.id, GO_AI_MODELS.b18?.url, analysis);
+    const next = updateGoRecordAnalysis(
+      records,
+      reviewingRecord?.id,
+      GO_AI_MODELS.b18?.url,
+      analysis,
+    );
     if (next !== records) historyStore.save(next);
   },
 });
@@ -397,7 +407,12 @@ const historyDialog = createOverlayDialog({
   surface: elements.historyDialog,
   closeButtons: [elements.historyClose, elements.historyBack],
   initialFocus: elements.historyDialog,
-  returnFocus: () => reviewingRecord ? elements.replaySlider : menuVisible ? elements.historyOpen : elements.more,
+  returnFocus: () =>
+    reviewingRecord
+      ? elements.replaySlider
+      : menuVisible
+        ? elements.historyOpen
+        : elements.more,
   beforeOpen: renderHistory,
   beforeClose: resetHistoryClear,
 });
@@ -447,14 +462,20 @@ const stoneDrag = createGoStoneDrag({
   board: elements.board,
   stone: elements.dragStone,
   getPoint: (row, column) => points[(row - 1) * boardSize + column - 1],
-  getIntersection: (position, rect, size) => sceneView.getIntersection(position, rect, size),
+  getIntersection: (position, rect, size) =>
+    sceneView.getIntersection(position, rect, size),
   onPickup: clearPendingMove,
-  onPlay: point => sendAction({ type: "play", ...point }),
+  onPlay: (point) => sendAction({ type: "play", ...point }),
 });
-const sceneView = createGoSceneView({ root: elements.gameScreen, board: elements.board,
+const sceneView = createGoSceneView({
+  root: elements.gameScreen,
+  board: elements.board,
   bowls: elements.bowls,
   onUnavailable: () => stoneDrag.cancel(),
-  onViewChange() { stoneDrag.cancel(); clearPendingMove(); },
+  onViewChange() {
+    stoneDrag.cancel();
+    clearPendingMove();
+  },
 });
 
 async function handleReady(message) {
@@ -474,7 +495,10 @@ function renderStartScreen(message = "") {
   elements.gameScreen.hidden = menuVisible;
   sceneView.setVisible(!menuVisible);
   elements.gameBack.hidden = menuVisible || playMode !== "solo";
-  elements.gameBack.setAttribute("aria-label", reviewingRecord ? "返回棋谱" : "返回首页");
+  elements.gameBack.setAttribute(
+    "aria-label",
+    reviewingRecord ? "返回棋谱" : "返回首页",
+  );
   elements.gameBackSpacer.hidden = elements.gameBack.hidden;
   document.querySelector(".game-header").hidden = menuVisible;
   const record =
@@ -737,7 +761,9 @@ elements.aiRetry.addEventListener("click", () => {
   goAi.retry();
   updateAiTurn();
 });
-elements.aiErrorOpen.addEventListener("click", () => aiErrorDialog.setOpen(true));
+elements.aiErrorOpen.addEventListener("click", () =>
+  aiErrorDialog.setOpen(true),
+);
 elements.setupBack.addEventListener("click", () => {
   if (isSetupMenu()) setSetupOpen(false);
   else showStartScreen();
@@ -960,7 +986,9 @@ elements.help.addEventListener("click", () => setMoreMenuOpen(false));
 elements.replayOpen.addEventListener("click", () =>
   setReplayOpen(!isReplayOpen()),
 );
-elements.portraitReplay.addEventListener("click", () => setReplayOpen(!isReplayOpen()));
+elements.portraitReplay.addEventListener("click", () =>
+  setReplayOpen(!isReplayOpen()),
+);
 elements.replayControls.addEventListener("animationend", (event) => {
   if (event.target !== elements.replayControls) return;
   if (event.animationName === "replay-controls-in" && isReplayOpen()) {
@@ -990,7 +1018,10 @@ elements.moveLogList.addEventListener("click", (event) => {
 });
 elements.historyList.addEventListener("click", (event) => {
   const reviewButton = event.target.closest("[data-history-review]");
-  if (reviewButton) { openHistoryReview(reviewButton.dataset.historyReview); return; }
+  if (reviewButton) {
+    openHistoryReview(reviewButton.dataset.historyReview);
+    return;
+  }
   const resumeButton = event.target.closest("[data-history-resume]");
   if (resumeButton) {
     resumeHistoryRecord(resumeButton.dataset.historyResume);
@@ -1322,7 +1353,9 @@ function renderReplayControls() {
   const replayRatio = latestIndex > 0 ? selectedIndex / latestIndex : 0;
   elements.replayOpen.disabled = replayFrames.length <= 1;
   elements.portraitReplay.disabled = elements.replayOpen.disabled;
-  elements.portraitReplay.querySelector("span").textContent = isReplayOpen() ? "退出回看" : "回看对局";
+  elements.portraitReplay.querySelector("span").textContent = isReplayOpen()
+    ? "退出回看"
+    : "回看对局";
   elements.replaySlider.max = String(Math.max(0, latestIndex));
   elements.replaySlider.value = String(Math.max(0, selectedIndex));
   elements.replaySliderField.style.setProperty(
@@ -1436,13 +1469,15 @@ function render(nextState) {
   const blackIndex = Math.max(0, Number(nextState.blackIndex) - 1);
   const ended = Boolean(nextState.ended);
   const isScoring = nextState.phase === "scoring";
-  elements.resultOpen.hidden = Boolean(reviewingRecord) || (!ended && !isScoring);
-  if (!reviewingRecord) resultDialog.update(nextState, {
-    key: replayGameKey,
-    participant: ownIndex >= 0,
-    local: playMode === "solo",
-    busy: actionPending,
-  });
+  elements.resultOpen.hidden =
+    Boolean(reviewingRecord) || (!ended && !isScoring);
+  if (!reviewingRecord)
+    resultDialog.update(nextState, {
+      key: replayGameKey,
+      participant: ownIndex >= 0,
+      local: playMode === "solo",
+      busy: actionPending,
+    });
   if (elements.gameInfoPanel.open) renderGameInfo(nextState);
   const tableView = goTableView(nextState, { mode: playMode, playerId });
   for (const bowl of elements.bowls) {
@@ -1468,7 +1503,9 @@ function render(nextState) {
         lastEvent: selectedReplayFrame.lastEvent,
       }
     : nextState;
-  elements.board.dataset.animateMoves = String(!isReplayOpen() && nextState.phase === "playing");
+  elements.board.dataset.animateMoves = String(
+    !isReplayOpen() && nextState.phase === "playing",
+  );
   renderPlayerCards(nextState, currentIndex, ended, tableView.players);
   renderMoveLog(size);
 
@@ -1542,7 +1579,12 @@ function render(nextState) {
       Number(nextState.lastEvent?.playerIndex) - 1 === ownIndex);
   elements.undo.disabled = !canUndo;
   elements.undoLabel.textContent = isUndoRequester ? "等待同意" : "悔棋";
-  const respondToUndo = playMode !== "solo" && hasUndoRequest && !isUndoRequester && ownIndex >= 0 && !ended;
+  const respondToUndo =
+    playMode !== "solo" &&
+    hasUndoRequest &&
+    !isUndoRequester &&
+    ownIndex >= 0 &&
+    !ended;
   if (respondToUndo) {
     const requesterName =
       nextState.playerNames?.[undoRequesterIndex] ||
@@ -1556,7 +1598,8 @@ function render(nextState) {
   elements.resign.disabled = !canResign;
   elements.resign.hidden = ended || isScoring;
   if (!canResign) resetResignConfirmation();
-  elements.settings.hidden = Boolean(reviewingRecord) || !state || !ended || ownIndex < 0;
+  elements.settings.hidden =
+    Boolean(reviewingRecord) || !state || !ended || ownIndex < 0;
   elements.settings.disabled = actionPending;
   renderReplayControls();
   renderClocks();
@@ -1584,12 +1627,7 @@ function render(nextState) {
   }
 }
 
-function renderPlayerCards(
-  nextState,
-  currentIndex,
-  ended,
-  colorPlayers,
-) {
+function renderPlayerCards(nextState, currentIndex, ended, colorPlayers) {
   colorPlayers.forEach(({ playerIndex, label, color, near }, panelIndex) => {
     const panel = elements.players[panelIndex];
     const savedName =
@@ -1902,6 +1940,9 @@ function renderGameInfo(nextState) {
       Number(settings.handicap) > 0 ? `让 ${settings.handicap} 子` : "不让子",
     ],
     ["执黑", blackMethod],
+    ...(playMode === "solo" && !reviewingRecord && settings.opponent === "ai"
+      ? [["AI 推理后端", aiBackendLabel(aiStatus.backend, aiStatus.phase)]]
+      : []),
   ];
 
   elements.gameInfoList.replaceChildren(
@@ -1915,6 +1956,15 @@ function renderGameInfo(nextState) {
       return row;
     }),
   );
+}
+
+function aiBackendLabel(backend, phase) {
+  if (backend === "webgpu") return "WebGPU";
+  if (backend === "wasm") return "WASM";
+  if (backend === "cpu") return "CPU";
+  return phase === "loading" || phase === "thinking"
+    ? "正在检测…"
+    : "尚未初始化";
 }
 
 function resetHistoryClear() {
@@ -2077,7 +2127,7 @@ async function resumeHistoryRecord(recordId) {
 }
 
 function openHistoryReview(recordId) {
-  const record = historyStore.load().find(entry => entry.id === recordId);
+  const record = historyStore.load().find((entry) => entry.id === recordId);
   if (!record || pendingAction || startingAi || roomState) return;
   const replay = goRecordToReview(record);
   if (!replay || replay.frames.length <= 1) {
@@ -2088,22 +2138,40 @@ function openHistoryReview(recordId) {
   reviewingRecord = record;
   playMode = "solo";
   menuVisible = false;
-  state = { ...replay.state, phase: "review", ended: true,
+  state = {
+    ...replay.state,
+    phase: "review",
+    ended: true,
     settings: { ...replay.state.settings, opponent: "local" },
-    timeUsed: [...(record.timeUsed ?? [0, 0])], turnStartedAt: 0,
-    playerNames: replay.state.blackIndex === 1
-      ? [record.blackPlayer, record.whitePlayer] : [record.whitePlayer, record.blackPlayer],
+    timeUsed: [...(record.timeUsed ?? [0, 0])],
+    turnStartedAt: 0,
+    playerNames:
+      replay.state.blackIndex === 1
+        ? [record.blackPlayer, record.whitePlayer]
+        : [record.whitePlayer, record.blackPlayer],
   };
   playerId = undefined;
   replayGameKey = `review:${record.id}`;
   replayFrames = replay.frames;
   hideReplayImmediately();
   elements.gameScreen.classList.add("is-record-review");
-  recordReview.open(goRecordAnalysisKey(record, GO_AI_MODELS.b18?.url), replayFrames.length, index => {
-    const frame = replayFrames[index];
-    return goAiPosition({ ...state, board: frame.board, moves: frame.moveNumber, current: frame.current },
-      replayFrames.slice(0,index+1));
-  }, record.analysis);
+  recordReview.open(
+    goRecordAnalysisKey(record, GO_AI_MODELS.b18?.url),
+    replayFrames.length,
+    (index) => {
+      const frame = replayFrames[index];
+      return goAiPosition(
+        {
+          ...state,
+          board: frame.board,
+          moves: frame.moveNumber,
+          current: frame.current,
+        },
+        replayFrames.slice(0, index + 1),
+      );
+    },
+    record.analysis,
+  );
   setHistoryOpen(false);
   renderStartScreen();
   setReplayOpen(true);
