@@ -20,18 +20,29 @@ function harness(enabled = true) {
     for (const attr of icon.attributes) svg.setAttribute(attr.name, attr.value);
     icon.replaceWith(svg);
   }
-  const timers = new Map(), selections = [];
+  const timers = new Map(), frames = new Map(), selections = [], captures = new Set();
   let sequence = 0;
   view.setInterval = callback => { timers.set(++sequence, callback); return sequence; };
   view.clearInterval = id => timers.delete(id);
+  view.requestAnimationFrame = callback => { frames.set(++sequence,callback); return sequence; };
+  view.cancelAnimationFrame = id => frames.delete(id);
+  const chart=find("record-winrate-chart");
+  chart.setPointerCapture=id=>captures.add(id);
+  chart.hasPointerCapture=id=>captures.has(id);
+  chart.releasePointerCapture=id=>captures.delete(id);
   const review = createGoRecordReview({ root, enabled, beforeAnalysis() {}, onSelect(index) {
     selections.push(index); review.select(index);
   } });
-  return { view, root, find, review, selections, timers,
+  return { view, root, find, review, selections, timers, frames, captures,
     open(count = 4, saved, position = () => ({ board: [[0]] })) { review.open("record", count, position, saved); },
     setPortrait(value) { portrait.matches=value; portrait.dispatchEvent(new view.Event("change")); },
     setHeaderBack(value) { headerBack.matches=value; headerBack.dispatchEvent(new view.Event("change")); },
     tick() { for (const callback of [...timers.values()]) callback(); },
+    frame() { const callbacks=[...frames.values()]; frames.clear(); for (const callback of callbacks) callback(); },
+    pointer(type,props={}) {
+      chart.dispatchEvent(new view.PointerEvent(type,{bubbles:true,pointerId:1,isPrimary:true,
+        pointerType:"mouse",button:0,buttons:type==="pointerup"?0:1,...props}));
+    },
     async close() { review.close(); await view.happyDOM.abort(); },
   };
 }
@@ -42,7 +53,7 @@ test("record review uses one bottom control group and restores live replay contr
     const controls = h.find("replay-controls"), home = controls.parentElement;
     h.open();
     assert.equal(controls.parentElement, h.root);
-    assert.deepEqual([...controls.querySelectorAll(".replay-buttons button")].map(button => button.id),
+    assert.deepEqual([...controls.querySelectorAll(".replay-buttons button:not([hidden])")].map(button => button.id),
       ["replay-first", "replay-previous", "record-replay-play", "replay-next", "replay-last", "record-winrate-toggle"]);
     assert.equal(controls.querySelector(".replay-scrubber").lastElementChild.id, "replay-slider-field");
     assert.equal(h.find("record-replay-play").hidden, false);
@@ -165,14 +176,102 @@ test("the chart fills tablet widths and graph taps select the same move after re
     let width=600, height=128;
     chart.getBoundingClientRect=()=>({left:0,top:0,width,height});
     h.open(4,{formatVersion:1,key:"record",results:[.4,.5,.6,.7].map(blackWinRate=>({blackWinRate,candidates:[]}))});
+    h.find("record-winrate-toggle").click();
     assert.equal(chart.getAttribute("viewBox"),"0 0 600 128");
     assert.match(h.find("record-winrate-line").getAttribute("d"),/L588\.00 /);
-    chart.dispatchEvent(new h.view.MouseEvent("click",{clientX:12+(width-24)*2/3}));
+    h.pointer("pointerdown",{clientX:12+(width-24)*2/3});
+    h.pointer("pointerup",{clientX:12+(width-24)*2/3});
     assert.equal(h.selections.at(-1),2);
     width=210;height=100;h.review.select(2);
     assert.equal(chart.getAttribute("viewBox"),"0 0 210 100");
-    chart.dispatchEvent(new h.view.MouseEvent("click",{clientX:12+(width-24)/3}));
+    h.pointer("pointerdown",{clientX:12+(width-24)/3});
+    h.pointer("pointerup",{clientX:12+(width-24)/3});
     assert.equal(h.selections.at(-1),1);
+  } finally { await h.close(); }
+});
+
+test("chart pointer scrubbing selects on press, coalesces moves, flushes release and ignores the trailing click", async () => {
+  const h=harness();
+  try {
+    const chart=h.find("record-winrate-chart");
+    chart.getBoundingClientRect=()=>({left:100,top:0,width:424,height:120});
+    const x=index=>112+index*4;
+    h.open(101); h.find("record-winrate-toggle").click();
+    h.review.select(0); h.find("record-replay-play").click();
+    h.pointer("pointerdown",{clientX:x(20)});
+    assert.deepEqual(h.selections,[20],"pressing immediately seeks without waiting for release");
+    assert.equal(h.timers.size,0,"pressing pauses automatic playback");
+    assert.equal(h.captures.has(1),true);
+    h.pointer("pointermove",{clientX:x(21)}); h.pointer("pointermove",{clientX:x(30)});
+    assert.equal(h.frames.size,1);
+    assert.deepEqual(h.selections,[20]); h.frame();
+    assert.deepEqual(h.selections,[20,30]);
+    h.pointer("pointermove",{clientX:x(30)+.5}); h.frame();
+    assert.deepEqual(h.selections,[20,30],"moving within the same step never redraws the board");
+    h.pointer("pointermove",{clientX:x(40)});
+    h.pointer("pointerup",{clientX:x(50)}); h.frame();
+    assert.deepEqual(h.selections,[20,30,50],"release applies its final coordinate, not the queued move");
+    assert.equal(h.captures.size,0); assert.equal(h.frames.size,0);
+    chart.dispatchEvent(new h.view.MouseEvent("click",{clientX:x(70)}));
+    h.pointer("pointermove",{clientX:x(80)}); h.frame();
+    assert.deepEqual(h.selections,[20,30,50],"neither a compatibility click nor hover changes the selection");
+    assert.equal(h.find("record-replay-play").getAttribute("aria-pressed"),"false");
+  } finally { await h.close(); }
+});
+
+test("chart scrubbing clamps outside the plot, ignores secondary inputs and works for touch and pen", async () => {
+  const h=harness();
+  try {
+    const chart=h.find("record-winrate-chart");
+    chart.getBoundingClientRect=()=>({left:100,top:100,width:424,height:120});
+    h.open(101);
+    h.pointer("pointerdown",{clientX:200});
+    assert.equal(h.selections.length,0,"a collapsed analysis panel cannot seek");
+    h.find("record-winrate-toggle").click();
+    h.pointer("pointerdown",{clientX:200,button:2});
+    h.pointer("pointerdown",{clientX:200,isPrimary:false});
+    assert.equal(h.selections.length,0);
+    h.pointer("pointerdown",{clientX:-100,pointerType:"touch"});
+    assert.deepEqual(h.selections,[0]);
+    h.pointer("pointerdown",{clientX:312,pointerId:2});
+    h.pointer("pointermove",{clientX:312,pointerId:2});
+    h.pointer("pointerup",{clientX:312,pointerId:2}); h.frame();
+    assert.deepEqual(h.selections,[0],"other fingers cannot steal or end the active gesture");
+    h.pointer("pointermove",{clientX:800,clientY:-100,pointerType:"touch"}); h.frame();
+    assert.deepEqual(h.selections,[0,100],"dragging beyond the plot still selects the nearest endpoint");
+    h.pointer("pointerup",{clientX:800,pointerType:"touch"});
+    h.pointer("pointerdown",{clientX:312,pointerType:"pen"});
+    assert.equal(h.selections.at(-1),50);
+    h.pointer("pointerup",{clientX:312,pointerType:"pen"});
+    chart.getBoundingClientRect=()=>({left:0,top:0,width:0,height:0});
+    h.pointer("pointerdown",{clientX:100});
+    assert.equal(h.captures.size,0,"zero-sized plots cannot start a gesture");
+  } finally { await h.close(); }
+});
+
+test("cancel, lost capture, navigation, collapse and backgrounding discard queued chart work without reverting", async () => {
+  const h=harness();
+  try {
+    const chart=h.find("record-winrate-chart");
+    chart.getBoundingClientRect=()=>({left:0,top:0,width:424,height:120});
+    for (const cancel of [
+      ()=>h.pointer("pointercancel"), ()=>h.pointer("lostpointercapture"),
+      ()=>h.review.pause(), ()=>h.review.close(),
+      ()=>h.review.updateLine("trial",101,()=>({board:[[null]]})),
+      ()=>h.find("record-winrate-toggle").click(),
+      ()=>h.view.dispatchEvent(new h.view.Event("blur")),
+      ()=>h.view.dispatchEvent(new h.view.Event("resize")),
+      ()=>h.pointer("pointermove",{clientX:200,buttons:0}),
+    ]) {
+      h.open(101); h.find("record-winrate-toggle").click();
+      h.pointer("pointerdown",{clientX:52});
+      assert.equal(h.selections.at(-1),10);
+      h.pointer("pointermove",{clientX:212});
+      const count=h.selections.length;
+      cancel(); h.frame(); h.pointer("pointerup",{clientX:312});
+      assert.equal(h.selections.length,count,"interruption neither applies pending work nor rolls back the visible selection");
+      assert.equal(h.captures.size,0); assert.equal(h.frames.size,0);
+    }
   } finally { await h.close(); }
 });
 
@@ -200,7 +299,10 @@ test("manual navigation, scrubbing, analysis, hiding and leaving a record stop p
   const h = harness();
   try {
     h.open();
+    const point=h.view.document.createElement("button");
+    point.className="go-point";h.find("board").append(point);
     for (const action of [
+      () => point.click(),
       () => h.find("replay-next").click(),
       () => h.find("replay-slider").dispatchEvent(new h.view.Event("input", { bubbles: true })),
       () => h.find("record-winrate-toggle").click(),
@@ -218,5 +320,28 @@ test("manual navigation, scrubbing, analysis, hiding and leaving a record stop p
       offline.open();
       assert.equal(offline.find("record-winrate-toggle").hidden, true, "no configured model, no AI action");
     } finally { await offline.close(); }
+  } finally { await h.close(); }
+});
+
+test("switching to a trial pauses playback, reuses only unchanged analysis and restores the original chart", async () => {
+  const h=harness();
+  try {
+    const position=()=>({board:[[null]]});
+    const saved={formatVersion:1,key:"record",results:[.2,.4,.6,.8].map(blackWinRate=>({blackWinRate,candidates:[]}))};
+    h.open(4,saved,position);
+    h.find("record-winrate-toggle").click();
+    h.review.select(0);h.find("record-replay-play").click();
+    assert.equal(h.timers.size,1);
+    h.review.updateLine("trial",3,position,undefined,1);
+    assert.equal(h.timers.size,0);
+    assert.equal(h.find("record-winrate-toggle").getAttribute("aria-expanded"),"true","no panel layout change");
+    h.review.select(1);
+    assert.match(h.find("record-winrate-value").textContent,/40\.0%/);
+    h.review.select(2);
+    assert.equal(h.find("record-winrate-value").textContent,"尚未分析","original future results cannot leak into a trial");
+    h.review.updateLine("record",4,position,saved);
+    h.review.select(3);
+    assert.match(h.find("record-winrate-value").textContent,/80\.0%/);
+    assert.equal(saved.results[2].blackWinRate,.6,"forking never mutates saved analysis");
   } finally { await h.close(); }
 });

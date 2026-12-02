@@ -64,6 +64,7 @@ import { createGoStoneDrag } from "./stone-drag.js";
 import { createGoSceneView } from "./scene-view.js";
 import { goAiPosition } from "./ai-position.js";
 import { createGoRecordReview } from "./record-review.js";
+import { createGoRecordVariation } from "./record-variation.js";
 import { goTableView } from "./table-view.js";
 import "../../src/game-storage.css";
 import "../../src/components/board-stones.css";
@@ -140,6 +141,8 @@ const elements = {
   replayPrevious: document.querySelector("#replay-previous"),
   replayNext: document.querySelector("#replay-next"),
   replayLast: document.querySelector("#replay-last"),
+  variationReturn: document.querySelector("#record-variation-return"),
+  replayPlay: document.querySelector("#record-replay-play"),
   moveLogCount: document.querySelector("#move-log-count"),
   moveLogList: document.querySelector("#move-log-list"),
   start: document.querySelector("#start-button"),
@@ -212,6 +215,7 @@ let replayGameKey = "";
 let replayFrames = [];
 let replayIndex;
 let reviewingRecord;
+let reviewVariation;
 let setupSource = "new";
 let selectedResumeRecordId = "";
 let startingAi = false;
@@ -335,6 +339,7 @@ const recordReview = createGoRecordReview({
   onSelect: showReplayFrame,
   beforeAnalysis: () => goAi.destroy(),
   onSave(analysis) {
+    if (reviewVariation?.active) return;
     const records = historyStore.load();
     const next = updateGoRecordAnalysis(
       records,
@@ -342,7 +347,10 @@ const recordReview = createGoRecordReview({
       GO_AI_MODELS.b18?.url,
       analysis,
     );
-    if (next !== records) historyStore.save(next);
+    if (next !== records) {
+      historyStore.save(next);
+      reviewingRecord = next.find(record => record.id === reviewingRecord?.id);
+    }
   },
 });
 
@@ -464,7 +472,10 @@ const stoneDrag = createGoStoneDrag({
   getPoint: (row, column) => points[(row - 1) * boardSize + column - 1],
   getIntersection: (position, rect, size) =>
     sceneView.getIntersection(position, rect, size),
-  onPickup: clearPendingMove,
+  onPickup: () => {
+    clearPendingMove();
+    if (reviewingRecord) recordReview.pause();
+  },
   onPlay: (point) => sendAction({ type: "play", ...point }),
 });
 const sceneView = createGoSceneView({
@@ -533,6 +544,8 @@ function showStartScreen() {
   persistSoloResumeSnapshot();
   recordReview.close();
   reviewingRecord = undefined;
+  reviewVariation = undefined;
+  elements.variationReturn.hidden = true;
   elements.gameScreen.classList.remove("is-record-review");
   if (isAiMenu()) goAi.destroy();
   else goAi.cancel();
@@ -1009,6 +1022,14 @@ elements.replayNext.addEventListener("click", () =>
 elements.replayLast.addEventListener("click", () =>
   showReplayFrame(replayFrames.length - 1),
 );
+elements.variationReturn.addEventListener("click", () => {
+  if (!reviewVariation?.active) return;
+  const index = reviewVariation.reset();
+  replayFrames = reviewVariation.frames;
+  updateReviewAnalysis();
+  showReplayFrame(index);
+  elements.replayPlay.focus({ preventScroll: true });
+});
 elements.replaySlider.addEventListener("input", () =>
   showReplayFrame(Number(elements.replaySlider.value)),
 );
@@ -1105,7 +1126,7 @@ function buildBoard(size) {
 }
 
 function requiresMoveConfirmation(event) {
-  if (event.detail === 0) return false;
+  if (reviewingRecord || event.detail === 0) return false;
   return (
     lastPointerType === "touch" ||
     window.matchMedia("(pointer: coarse)").matches
@@ -1113,7 +1134,7 @@ function requiresMoveConfirmation(event) {
 }
 
 function sendAction(action, renderPendingState = true) {
-  if (reviewingRecord) return false;
+  if (reviewingRecord) return playReviewVariation(action);
   if (pendingAction || !state) return;
   clearPendingMove();
   const requestId = dispatchAction(action);
@@ -1124,6 +1145,40 @@ function sendAction(action, renderPendingState = true) {
   pendingAction = { requestId, type: action.type };
   if (renderPendingState) render(state);
   return true;
+}
+
+function playReviewVariation(action) {
+  if (action.type !== "play" || !reviewVariation || !isReplayOpen()) return false;
+  recordReview.pause();
+  clearPendingMove();
+  const index = replayIndex ?? replayFrames.length - 1;
+  const result = reviewVariation.play(index, action);
+  if (!result.accepted) {
+    showActionError(translateError(result.error?.code, result.error?.code));
+    return false;
+  }
+  replayFrames = reviewVariation.frames;
+  replayIndex = replayFrames.length - 1;
+  updateReviewAnalysis(index);
+  render(state, { animateMove: true });
+  return true;
+}
+
+function reviewPosition(frames) {
+  return index => {
+    const frame = frames[index];
+    return goAiPosition({
+      ...state, board: frame.board, moves: frame.moveNumber, current: frame.current,
+    }, frames.slice(0, index + 1));
+  };
+}
+
+function updateReviewAnalysis(preserveThrough) {
+  const record = reviewVariation.active ? reviewVariation.record : reviewingRecord;
+  recordReview.updateLine(
+    goRecordAnalysisKey(record, GO_AI_MODELS.b18?.url),
+    replayFrames.length, reviewPosition(replayFrames), reviewingRecord.analysis, preserveThrough,
+  );
 }
 
 function dispatchAction(action) {
@@ -1362,10 +1417,12 @@ function renderReplayControls() {
     "--replay-progress",
     `${replayRatio * 100}%`,
   );
-  elements.replayStatus.value = String(moveNumber);
+  elements.replayStatus.value = reviewVariation?.active ? `试下 ${moveNumber}` : String(moveNumber);
+  elements.variationReturn.hidden = !reviewVariation?.active;
+  if (reviewingRecord) elements.replayPlay.hidden = Boolean(reviewVariation?.active);
   elements.replaySlider.setAttribute(
     "aria-valuetext",
-    moveNumber > 0 ? `第 ${moveNumber} 手` : "开局",
+    `${reviewVariation?.active ? "试下，" : ""}${moveNumber > 0 ? `第 ${moveNumber} 手` : "开局"}`,
   );
   elements.replayFirst.disabled = selectedIndex <= 0;
   elements.replayPrevious.disabled = selectedIndex <= 0;
@@ -1455,10 +1512,14 @@ function formatMoveCoordinate(move, size) {
   return `${column}${size - move.row + 1}`;
 }
 
-function render(nextState) {
+function render(nextState, { animateMove = false } = {}) {
   if (menuVisible) {
     if (isSetupMenu() && nextState.phase === "setup") renderSetup(nextState);
     return;
+  }
+  if (reviewingRecord) {
+    const frame = replayFrames[replayIndex ?? replayFrames.length - 1];
+    nextState = { ...nextState, ...frame, moves: frame.moveNumber };
   }
   elements.home.hidden = playMode !== "solo";
   const players = Array.isArray(nextState.players) ? nextState.players : [];
@@ -1504,7 +1565,7 @@ function render(nextState) {
       }
     : nextState;
   elements.board.dataset.animateMoves = String(
-    !isReplayOpen() && nextState.phase === "playing",
+    animateMove || (!isReplayOpen() && nextState.phase === "playing"),
   );
   renderPlayerCards(nextState, currentIndex, ended, tableView.players);
   renderMoveLog(size);
@@ -1528,8 +1589,7 @@ function render(nextState) {
   const undoRequesterIndex = Number(undoRequest?.requesterIndex) - 1;
   const isUndoRequester = hasUndoRequest && undoRequesterIndex === ownIndex;
   const previewColor = tableView.currentColor;
-  const canAct =
-    !reviewingRecord &&
+  const canAct = reviewingRecord ? Boolean(reviewVariation) :
     Boolean(state) &&
     !ended &&
     !isScoring &&
@@ -1548,7 +1608,7 @@ function render(nextState) {
     !actionPending &&
     !isReviewingPast;
   stoneDrag.update({
-    enabled: canAct && !isReplayOpen(),
+    enabled: canAct && (!isReplayOpen() || Boolean(reviewingRecord)),
     currentColor: tableView.currentColor,
     size,
     key: `${replayGameKey}:${nextState.moves}:${nextState.current}`,
@@ -1601,7 +1661,6 @@ function render(nextState) {
   elements.settings.hidden =
     Boolean(reviewingRecord) || !state || !ended || ownIndex < 0;
   elements.settings.disabled = actionPending;
-  renderReplayControls();
   renderClocks();
 
   for (let row = 0; row < size; row += 1) {
@@ -1625,6 +1684,7 @@ function render(nextState) {
       );
     }
   }
+  renderReplayControls();
 }
 
 function renderPlayerCards(nextState, currentIndex, ended, colorPlayers) {
@@ -1669,7 +1729,7 @@ function renderPlayerCards(nextState, currentIndex, ended, colorPlayers) {
     }
     panel.classList.toggle(
       "is-current",
-      !ended && playerIndex === currentIndex,
+      (!ended || Boolean(reviewingRecord)) && playerIndex === currentIndex,
     );
     panel.classList.toggle(
       "is-winner",
@@ -2136,6 +2196,7 @@ function openHistoryReview(recordId) {
   }
   goAi.destroy();
   reviewingRecord = record;
+  reviewVariation = createGoRecordVariation(record, replay.frames);
   playMode = "solo";
   menuVisible = false;
   state = {
@@ -2158,18 +2219,7 @@ function openHistoryReview(recordId) {
   recordReview.open(
     goRecordAnalysisKey(record, GO_AI_MODELS.b18?.url),
     replayFrames.length,
-    (index) => {
-      const frame = replayFrames[index];
-      return goAiPosition(
-        {
-          ...state,
-          board: frame.board,
-          moves: frame.moveNumber,
-          current: frame.current,
-        },
-        replayFrames.slice(0, index + 1),
-      );
-    },
+    reviewPosition(replayFrames),
     record.analysis,
   );
   setHistoryOpen(false);
@@ -2342,6 +2392,9 @@ function renderClocks() {
     }
     return;
   }
+  const clockState = reviewingRecord
+    ? replayFrames[replayIndex ?? replayFrames.length - 1]
+    : state;
   const blackIndex = Math.max(0, Number(state.blackIndex) - 1);
   const playerIndexes = [blackIndex, blackIndex === 0 ? 1 : 0];
   const currentIndex = Number(state.current) - 1;
@@ -2350,8 +2403,8 @@ function renderClocks() {
     : Number(state.turnStartedAt);
 
   playerIndexes.forEach((playerIndex, colorIndex) => {
-    let milliseconds = Math.max(0, Number(state.timeUsed?.[playerIndex]) || 0);
-    if (!state.ended && playerIndex === currentIndex) {
+    let milliseconds = Math.max(0, Number(clockState?.timeUsed?.[playerIndex]) || 0);
+    if (!reviewingRecord && !state.ended && playerIndex === currentIndex) {
       milliseconds += Math.max(
         0,
         estimatedServerTime -

@@ -303,13 +303,14 @@ export function goRecordToReplayFrames(record) {
   return replayGoRecord(record)?.frames ?? [];
 }
 
-export function goRecordToReview(record) {
+export function goRecordToReview(record, through = record?.moves?.length) {
   if (!record || record.partial) return;
-  return replayGoRecord(record);
+  return replayGoRecord(record, through);
 }
 
-function replayGoRecord(record) {
+function replayGoRecord(record, through = record?.moves?.length) {
   if (!Array.isArray(record?.moves) || !record.settings) return;
+  if (!Number.isInteger(through) || through < 0 || through > record.moves.length) return;
   const blackIndex = Number(record.blackIndex ?? record.resume?.state?.blackIndex ??
     (record.settings.blackMode === "player2" ? 2 : 1));
   if (blackIndex !== 1 && blackIndex !== 2) return;
@@ -327,8 +328,8 @@ function replayGoRecord(record) {
   if (!started.accepted) return;
 
   let replayState = started.state;
-  const frames = [createReplayFrame(replayState)];
-  for (const [index, move] of normalizeMoveTimes(record.moves).entries()) {
+  const frames = [createGoReplayFrame(replayState)];
+  for (const [index, move] of normalizeMoveTimes(record.moves).slice(0, through).entries()) {
     const currentIndex = Number(replayState.current) - 1;
     const currentColor = currentIndex + 1 === blackIndex ? "B" : "W";
     if (move.color !== currentColor) return;
@@ -342,7 +343,7 @@ function replayGoRecord(record) {
     if (!result.accepted) return;
     replayState = result.state;
     frames.push(
-      createReplayFrame(replayState, {
+      createGoReplayFrame(replayState, {
         number: index + 1,
         color: move.color === "B" ? 1 : 2,
         pass: Boolean(move.pass),
@@ -401,10 +402,11 @@ function createResumeSnapshot(state, savedAt) {
   };
 }
 
-function createReplayFrame(state, move) {
+export function createGoReplayFrame(state, move) {
   return {
     current: state.current || (state.lastEvent?.playerIndex === 1 ? 2 : 1),
     captures: [...state.captures],
+    timeUsed: [...state.timeUsed],
     moveNumber: Math.max(0, Number(state.moves) || 0),
     elapsedFromStartMs: (state.timeUsed ?? []).reduce((sum, value) => sum + value, 0),
     board: (state.board ?? []).map((row) => [...row]),

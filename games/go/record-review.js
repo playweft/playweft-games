@@ -18,6 +18,23 @@ export function createGoRecordReview({ root, enabled, onSelect, beforeAnalysis, 
   let recommendations=[], getPosition, analysisMessage="";
   let playTimer;
   let reviewing=false;
+  let chartPointer, chartFrame, chartIndex;
+  function stopChartDrag() {
+    const pointer=chartPointer;
+    chartPointer=chartIndex=undefined;
+    view.cancelAnimationFrame(chartFrame); chartFrame=undefined;
+    if (pointer!==undefined && chart.hasPointerCapture(pointer)) chart.releasePointerCapture(pointer);
+  }
+  function flushChartSelection() {
+    view.cancelAnimationFrame(chartFrame); chartFrame=undefined;
+    const index=chartIndex; chartIndex=undefined;
+    if (index!==undefined && index!==selected) onSelect(index);
+  }
+  function chartSelection(clientX) {
+    const rect=chart.getBoundingClientRect();
+    if (rect.width<=24) return;
+    return Math.max(0,Math.min(total-1,Math.round((clientX-rect.left-12)/(rect.width-24)*(total-1))));
+  }
   function placeBack() {
     backPanel.hidden=headerBack.matches;
     if (headerBack.matches) backHome.insertBefore(back,backNext);
@@ -33,7 +50,7 @@ export function createGoRecordReview({ root, enabled, onSelect, beforeAnalysis, 
     panel.classList.toggle("is-open",open);
     panel.inert=!open;
     panel.setAttribute("aria-hidden",String(!open));
-    if (!open) analysis.pause();
+    if (!open) { stopChartDrag(); analysis.pause(); }
     renderRecommendation();
   }
   portrait.addEventListener("change",()=>{ if (reviewing) placeAnalysis(); });
@@ -61,7 +78,7 @@ export function createGoRecordReview({ root, enabled, onSelect, beforeAnalysis, 
   });
   controls.addEventListener("input",stopPlayback);
   root.addEventListener("click",event=>{
-    if (event.target.closest("#move-log-list [data-move-number]")) stopPlayback();
+    if (event.target.closest("#move-log-list [data-move-number], #board .go-point")) stopPlayback();
   });
   function renderRecommendation() {
     const best=reviewing && enabled && toggle.getAttribute("aria-expanded")==="true" ? recommendations[selected] : null;
@@ -121,22 +138,54 @@ export function createGoRecordReview({ root, enabled, onSelect, beforeAnalysis, 
     if (running) analysis.pause();
     else { beforeAnalysis(); analysis.start(); }
   });
-  chart.addEventListener("click",event=>{
+  chart.addEventListener("pointerdown",event=>{
+    if (!reviewing || !enabled || toggle.getAttribute("aria-expanded")!=="true" ||
+        total<1 || chartPointer!==undefined || !event.isPrimary || event.button!==0) return;
+    const index=chartSelection(event.clientX);
+    if (index===undefined) return;
     stopPlayback();
-    const rect=chart.getBoundingClientRect();
-    const ratio=(event.clientX-rect.left-12)/(rect.width-24);
-    onSelect(Math.max(0,Math.min(total-1,Math.round(ratio*(total-1)))));
+    chartPointer=event.pointerId;
+    chart.setPointerCapture(chartPointer);
+    chartIndex=index; flushChartSelection();
   });
+  chart.addEventListener("pointermove",event=>{
+    if (event.pointerId!==chartPointer) return;
+    if (event.pointerType==="mouse" && !(event.buttons&1)) { stopChartDrag(); return; }
+    chartIndex=chartSelection(event.clientX);
+    if (chartFrame===undefined) chartFrame=view.requestAnimationFrame(flushChartSelection);
+  });
+  chart.addEventListener("pointerup",event=>{
+    if (event.pointerId!==chartPointer) return;
+    chartIndex=chartSelection(event.clientX); flushChartSelection(); stopChartDrag();
+  });
+  for (const type of ["pointercancel","lostpointercapture"]) chart.addEventListener(type,event=>{
+    if (event.pointerId===chartPointer) stopChartDrag();
+  });
+  view.addEventListener("blur",stopChartDrag);
+  view.addEventListener("resize",stopChartDrag);
   return {
     open(key,count,position,saved) {
+      stopChartDrag();
       stopPlayback(); root.append(controls); reviewing=true; placeAnalysis(); placeBack();
       play.hidden=false; play.disabled=count<2; toggle.hidden=!enabled;
       selected=count-1; expandAnalysis(false); panel.hidden=!enabled;
       getPosition=position;
       analysis.select(key,count,position,saved);
     },
+    updateLine(key,count,position,saved,preserveThrough) {
+      stopChartDrag();
+      stopPlayback();
+      if (preserveThrough !== undefined) {
+        saved={...analysis.snapshot(),key};
+        saved.results=saved.results.slice(0,preserveThrough+1);
+      }
+      getPosition=position;
+      selected=Math.min(selected,count-1);
+      play.disabled=count<2;
+      analysis.select(key,count,position,saved);
+    },
     select(index) { selected=index; if (selected>=total-1) stopPlayback(); draw(); },
-    pause() { stopPlayback(); analysis.pause(); },
+    pause() { stopChartDrag(); stopPlayback(); analysis.pause(); },
     close() {
       stopPlayback(); expandAnalysis(false); analysis.destroy(); panel.hidden=true; reviewing=false;
       sidebar.insertBefore(panel,moveLog);

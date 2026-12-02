@@ -22,6 +22,7 @@ export function createGoRecordAnalysis({ onUpdate, onSave = () => {}, createWork
     worker.postMessage({ id: pending.id, type: "analyze", modelId: "b18", position: getPosition(index) });
   }
   return {
+    snapshot() { return { formatVersion: 1, key, results: structuredClone(results) }; },
     select(nextKey, count, position, saved) {
       stop(); key = nextKey; total = count; getPosition = position;
       const cached = cache.get(key) ?? (saved?.formatVersion === 1 && saved.key === key ? saved.results : undefined);
