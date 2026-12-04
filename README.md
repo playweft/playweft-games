@@ -18,18 +18,18 @@ refer to seated human players; spectators do not occupy a seat.
 
 | Game | Local play | Room players | Local entry |
 | --- | --- | --- | --- |
-| Dou Dizhu / 斗地主 | One human + two AI opponents | 3 | [/dou-dizhu/](http://localhost:9139/dou-dizhu/) |
-| Chess / 国际象棋 | Two players, same device | 2 | [/chess/](http://localhost:9139/chess/) |
-| Xiangqi / 中国象棋 | Two players, same device | 2 | [/xiangqi/](http://localhost:9139/xiangqi/) |
-| UNO | — | 2–4 | [/uno/](http://localhost:9139/uno/) |
-| Werewolf Dealer / 狼人杀发牌器 | Pass one device to deal roles for 6–15 people | 6–15 | [/werewolf-dealer/](http://localhost:9139/werewolf-dealer/) |
-| Gomoku / 五子棋 | Human vs. AI or two players, same device | 2 | [/gomoku/](http://localhost:9139/gomoku/) |
-| Sudoku / 数独 | Single-player puzzle | — | [/sudoku/](http://localhost:9139/sudoku/) |
-| Texas Hold'em / 德州扑克 | — | 2–6 | [/texas-holdem/](http://localhost:9139/texas-holdem/) |
-| Go / 围棋 | Human vs. AI or two players, same device | 2 | [/go/](http://localhost:9139/go/) |
-| Reversi / 黑白棋 | AI opponent or two players, same device | 2 | [/reversi/](http://localhost:9139/reversi/) |
-| Connect Four / 四子棋 | Human vs. AI | 2 | [/connect-four/](http://localhost:9139/connect-four/) |
-| Pig Dice / 贪心骰子 | — | 2 | [/pig-dice/](http://localhost:9139/pig-dice/) |
+| [Dou Dizhu / 斗地主](games/dou-dizhu/README.md) | One human + two AI opponents | 3 | [/dou-dizhu/](http://localhost:9139/dou-dizhu/) |
+| [Chess / 国际象棋](games/chess/README.md) | Two players, same device | 2 | [/chess/](http://localhost:9139/chess/) |
+| [Xiangqi / 中国象棋](games/xiangqi/README.md) | Two players, same device | 2 | [/xiangqi/](http://localhost:9139/xiangqi/) |
+| [UNO](games/uno/README.md) | — | 2–4 | [/uno/](http://localhost:9139/uno/) |
+| [Werewolf Dealer / 狼人杀发牌器](games/werewolf-dealer/README.md) | Pass one device to deal roles for 6–15 people | 6–15 | [/werewolf-dealer/](http://localhost:9139/werewolf-dealer/) |
+| [Gomoku / 五子棋](games/gomoku/README.md) | Human vs. AI or two players, same device | 2 | [/gomoku/](http://localhost:9139/gomoku/) |
+| [Sudoku / 数独](games/sudoku/README.md) | Single-player puzzle | — | [/sudoku/](http://localhost:9139/sudoku/) |
+| [Texas Hold'em / 德州扑克](games/texas-holdem/README.md) | — | 2–6 | [/texas-holdem/](http://localhost:9139/texas-holdem/) |
+| [Go / 围棋](games/go/README.md) | Human vs. AI or two players, same device | 2 | [/go/](http://localhost:9139/go/) |
+| [Reversi / 黑白棋](games/reversi/README.md) | AI opponent or two players, same device | 2 | [/reversi/](http://localhost:9139/reversi/) |
+| [Connect Four / 四子棋](games/connect-four/README.md) | Human vs. AI | 2 | [/connect-four/](http://localhost:9139/connect-four/) |
+| [Pig Dice / 贪心骰子](games/pig-dice/README.md) | — | 2 | [/pig-dice/](http://localhost:9139/pig-dice/) |
 
 Each running game includes a rules page at `/<game>/help.html`. Games without
 local play need a Playweft room for an interactive match.

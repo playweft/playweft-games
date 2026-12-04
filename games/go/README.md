@@ -1,0 +1,106 @@
+# Go
+
+Browser Go with local AI, same-device play, online rooms, and saved-game review
+on a Three.js board. Part of [Playweft Games](../../README.md).
+
+## Features
+
+- 9×9, 13×13, and 19×19 boards; area or territory scoring, komi, handicap,
+  and configurable tied-score results.
+- Human-versus-AI and local two-player modes, plus two-player Playweft rooms.
+- A perspective board with stone bowls, touch stone pickup, and two-finger
+  camera tilt, with a DOM fallback if the scene cannot load.
+- Local-game resume, saved records, SGF export, and replay controls.
+- Temporary trial variations during review, with a return-to-original action.
+- Optional win-rate analysis and recommended moves when an external model is
+  configured. Analysis starts only on request.
+
+## Run locally
+
+Follow the [repository setup](../../README.md#quick-start), then run these
+commands from the **repository root**:
+
+```sh
+npm ci
+npm run dev -- --strictPort
+```
+
+Open [Go](http://localhost:9139/go/). The launch screen offers AI, local
+two-player, and platform room creation where supported. For online play, follow
+the [room setup guide](../../README.md#multiplayer-with-playweft) and add
+`http://localhost:9139/go/playweft.json` to the platform.
+
+## Rules and scoring
+
+The default is a 19×19 board with Chinese-style area scoring and 7 points of
+komi for White. Ties can be draws, White wins, or wins for the player who first
+passed; the last option is the default and only applies to an equal final score.
+Japanese-style territory-plus-captures scoring defaults to 6.5 komi.
+
+The rules enforce captures, suicide restrictions, and immediate ko recapture
+restrictions. Two consecutive passes enter scoring. Scoring counts the position
+on the board; it does not automatically adjudicate dead groups, so resolve them
+through play before passing. See the
+[in-game rules](http://localhost:9139/go/help.html) or [help.html](help.html).
+
+## AI configuration
+
+Ordinary difficulty (`普通`) uses the bundled b6 network. Difficult difficulty
+(`困难`) and saved-record win-rate analysis are available only when
+`VITE_GO_AI_MODEL_URL` is set in the root `.env.local` or build environment.
+See [.env.example](../../.env.example). There is no default external model URL.
+The model host must allow CORS GET; restart Vite or rebuild after changing the
+setting. The URL is public build configuration, not a secret.
+
+The engine runs in a Web Worker using TensorFlow.js, trying WebGPU, Wasm, then
+CPU. Difficult play has a 2-second search budget and a 128-visit limit; neither
+is a strict bound on total move latency because a network evaluation must finish.
+Difficulty names are not calibrated kyu/dan ranks. Mobile speed and memory use
+depend on the device and model. See the
+[engine notes](vendor/web-katrain/README.md) for supported models, tested
+networks, search settings, and browser limitations.
+
+## Records and storage
+
+Embedded games use the platform storage bridge; standalone games use
+localStorage. Records include moves, cumulative effective play time, and saved
+analysis. These are browser-local records, not account/cloud synchronization.
+Opening a chart does not automatically download a model or start analysis.
+
+During saved-game review, placing a stone creates a disposable variation.
+Clocks stay frozen, players can try both colors, and returning to the original
+restores the branch point. Trial moves and trial analysis do not overwrite the
+original record or become a resumable game.
+
+## Implementation
+
+| File | Responsibility |
+| --- | --- |
+| [main.js](main.js), [start-screen.js](start-screen.js) | Game flow and launch UI. |
+| [solo.js](solo.js), [game.lua](game.lua), [rules.js](rules.js) | Local rules, room rules, and shared settings. |
+| [board-scene.js](board-scene.js), [scene-view.js](scene-view.js) | Three.js scene and loading/fallback lifecycle. |
+| [ai-controller.js](ai-controller.js), [ai-worker.js](ai-worker.js), [ai-runtime.js](ai-runtime.js) | AI lifecycle, model evaluation, and search. |
+| [history.js](history.js), [storage.js](storage.js) | Records, SGF export, and persistence. |
+| [record-review.js](record-review.js), [record-variation.js](record-variation.js), [record-analysis.js](record-analysis.js) | Replay, temporary variations, and analysis. |
+| [playweft.json](playweft.json) | Package identity and room configuration. |
+
+## Development
+
+From the repository root:
+
+```sh
+node --test tests/go-*.test.js
+```
+
+Keep local JavaScript and room Lua rules consistent. See
+[Contributing](../../CONTRIBUTING.md) and
+[build and deployment](../../README.md#build-and-deploy). Deploy the complete
+shared build, including the AI runtime assets and bundled model.
+
+## License and credits
+
+Project code is [MIT licensed](../../LICENSE). The vendored Web KaTrain engine
+has its own [MIT license](vendor/web-katrain/LICENSE). The bundled b6 network
+is CC0; external networks retain their model licenses. See
+[AI notices](../../public/go/ai-NOTICES.txt). Launch lettering uses Ma Shan
+Zheng under SIL OFL 1.1; see [font attribution](assets/fonts/README.md).
