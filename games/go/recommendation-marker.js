@@ -1,13 +1,12 @@
 import { LatheGeometry, Mesh, MeshStandardNodeMaterial, Vector2 } from "three/webgpu";
 import { GO_BOARD_TOP, boardIntersection } from "./scene-geometry.js";
 
-export function createGoRecommendationMarker(environment) {
+export function createGoRecommendationMarker() {
   const profile=[[0,-.025],[.93,-.025],[1,-.008],[1,.008],[.93,.025],[0,.025]];
   const geometry=new LatheGeometry(profile.map(([r,y])=>new Vector2(r,y)),48);
   geometry.normalizeNormals();
   const marker=new Mesh(geometry,new MeshStandardNodeMaterial({
     color:"#c99122",metalness:.8,roughness:.32,
-    ...(environment ? {envMap:environment,envMapIntensity:.7} : {}),
   }));
   marker.visible=false;
   marker.receiveShadow=true;

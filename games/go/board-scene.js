@@ -10,11 +10,12 @@ import { createCourtyard } from "./courtyard.js";
 import { createTableWood } from "./wooden-table.js";
 import { createGoTable, GO_TABLE_TOP } from "./table-model.js";
 import { GO_BOWL_SCALE, tableBowlPosition, bowlPickupRect, bowlStoneLayout } from "./bowl-layout.js";
-import { createStoneEnvironment } from "./stone-environment.js";
-import { createGoStoneMaterials, createBowlStoneMaterial, goShadowFilter } from "./scene-materials.js";
+import { createGoLighting } from "./scene-lighting.js";
+import { createGoStoneMaterials, createBowlStoneMaterial } from "./scene-materials.js";
 import { createGoViewGesture } from "./view-gesture.js";
 import { createGoRecommendationMarker, updateGoRecommendationMarker } from "./recommendation-marker.js";
 import boardGrainUrl from "./assets/board-grain.webp?url";
+import environmentUrl from "./assets/studio-light-256.hdr?url";
 
 function random(seed) {
   return () => {
@@ -127,7 +128,7 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.5;
+  renderer.toneMappingExposure = 1.2;
   const canvas = renderer.domElement;
   canvas.className = "go-scene";
   canvas.setAttribute("aria-hidden", "true");
@@ -135,24 +136,11 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#ebe9e3");
   const camera = new THREE.PerspectiveCamera(30, 1, .1, 100);
-  // Keep upward-facing wood bright, with less fill washing out curved stone edges.
-  scene.add(new THREE.HemisphereLight("#f8faff", "#b2aaa0", .85));
-  const sun = new THREE.DirectionalLight("#fff3da", 2.55);
-  sun.position.set(-7, 12, -8);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.radius = 3;
-  sun.shadow.intensity = .65;
-  sun.shadow.autoUpdate = false;
-  sun.shadow.filterNode = goShadowFilter;
-  sun.shadow.bias = -.00003;
-  sun.shadow.normalBias = .0004;
-  sun.shadow.camera.near = 10;
-  sun.shadow.camera.far = 25;
-  scene.add(sun, sun.target);
-
   let assetsReady = false, presented = false;
   const assets = new THREE.LoadingManager(() => { assetsReady = true; requestPaint(); });
+  const lighting = createGoLighting(scene, renderer, { environmentUrl, manager: assets, invalidate: requestPaint });
+  const { sun } = lighting;
+
   const textureLoader = new THREE.TextureLoader(assets);
   scene.add(createCourtyard(requestPaint, textureLoader));
   const wood = createTableWood(requestPaint, textureLoader);
@@ -171,10 +159,9 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
     new THREE.Vector3(.5,GO_BOARD_TOP,.5));
 
   const stoneGeometry = createGoStoneGeometry();
-  const stoneEnvironment = createStoneEnvironment(renderer);
-  const recommendationMarker=createGoRecommendationMarker(stoneEnvironment?.texture);
+  const recommendationMarker=createGoRecommendationMarker();
   table.add(recommendationMarker);
-  const stoneMaterials = createGoStoneMaterials(stoneEnvironment?.texture);
+  const stoneMaterials = createGoStoneMaterials();
   const previewMaterials = stoneMaterials.map((material, i) => {
     const preview = material.clone();
     preview.transparent = true;
@@ -558,8 +545,7 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
       geometries.forEach(item => item.dispose());
       materials.forEach(item => item.dispose()); maps.forEach(item => item.dispose());
       previewMaterials.forEach(item => { if (!materials.has(item)) item.dispose(); });
-      stoneEnvironment?.dispose();
-      sun.shadow.dispose(); renderer.dispose(); canvas.remove();
+      lighting.dispose(); renderer.dispose(); canvas.remove();
       root.classList.remove("has-scene"); restoreHitGrid();
     },
   };

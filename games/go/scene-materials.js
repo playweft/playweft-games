@@ -1,14 +1,15 @@
 import { MeshPhysicalNodeMaterial } from "three/webgpu";
-import { Fn, add, attribute, distance, interleavedGradientNoise, max, positionGeometry,
-  positionWorld, reference, screenCoordinate, smoothstep, texture, varying, vogelDiskSample } from "three/tsl";
+import { Fn, add, attribute, distance, max, positionGeometry,
+  positionWorld, reference, smoothstep, texture, varying, vogelDiskSample } from "three/tsl";
 
-export function createGoStoneMaterials(environment) {
+export function createGoStoneMaterials() {
+  // Polished slate and shell-inspired opaque dielectrics. Both inherit the
+  // scene's lighting; roughness and body reflectance distinguish the surfaces.
   return [
-    new MeshPhysicalNodeMaterial({ color: "#242526", roughness: .34,
-      specularIntensity: .6, clearcoat: .04, clearcoatRoughness: .42,
-      ...(environment ? { envMap: environment, envMapIntensity: .18 } : {}) }),
-    new MeshPhysicalNodeMaterial({ color: "#efeee8", roughness: .34,
-      specularIntensity: .55, clearcoat: .06, clearcoatRoughness: .38 }),
+    new MeshPhysicalNodeMaterial({ color: "#2b2c2c", roughness: .58,
+      metalness: 0, ior: 1.5, specularIntensity: 1, clearcoat: 0 }),
+    new MeshPhysicalNodeMaterial({ color: "#e5e3dc", roughness: .4,
+      metalness: 0, ior: 1.5, specularIntensity: 1, clearcoat: 0 }),
   ];
 }
 
@@ -23,15 +24,15 @@ export function createBowlStoneMaterial(base) {
   return material;
 }
 
-// Five hardware-PCF samples, using the same sun and shadow map on both backends.
+// Five hardware-PCF samples with a fixed pattern. Per-pixel random rotations
+// leave visible grain without temporal accumulation in an on-demand scene.
 // Ground receivers get a wider footprint; board stones retain close contact.
 export const goShadowFilter = Fn(({ depthTexture, shadowCoord, shadow, depthLayer }) => {
   const radius = reference("radius", "float", shadow)
     .mul(positionWorld.y.lessThan(.1).select(3, 1))
     .div(reference("mapSize", "vec2", shadow).x);
-  const angle = interleavedGradientNoise(screenCoordinate.xy).mul(Math.PI * 2);
   return add(...Array.from({ length: 5 }, (_, i) => {
-    const uv = shadowCoord.xy.add(vogelDiskSample(i, 5, angle).mul(radius));
+    const uv = shadowCoord.xy.add(vogelDiskSample(i, 5, 0).mul(radius));
     let sample = texture(depthTexture, uv);
     if (depthTexture.isArrayTexture) sample = sample.depth(depthLayer);
     return sample.compare(shadowCoord.z);

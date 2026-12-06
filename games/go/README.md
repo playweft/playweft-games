@@ -82,6 +82,14 @@ maps update when their casters change. Device loss rebuilds the scene, with a
 DOM board retained as a final fallback. This renderer is separate from the AI
 worker's backend selection.
 
+Physical materials share one small HDR environment and one shadow-casting key
+light at a fixed exposure. The environment supplies both reflections and
+diffuse fill; a hemisphere light replaces it if loading fails or the backend
+lacks the required render targets. The first scene waits for lighting assets.
+Stones use opaque, non-metallic slate/shell-inspired finishes, including the
+same base finish in the bowls. These are real-time approximations, not measured
+material calibration or full global illumination.
+
 Vite resolves Three.js to source modules so the backends can be split without
 duplicating the shared core. The Three.js version is pinned because the backend
 module paths and node library are version-specific; verify both backends and the
@@ -93,6 +101,7 @@ production chunk graph when upgrading.
 | [solo.js](solo.js), [game.lua](game.lua), [rules.js](rules.js) | Local rules, room rules, and shared settings. |
 | [board-scene.js](board-scene.js), [scene-view.js](scene-view.js) | Three.js scene and loading/fallback lifecycle. |
 | [scene-materials.js](scene-materials.js) | Shared stone materials, bowl contact shading, and sunlight shadow filtering. |
+| [scene-lighting.js](scene-lighting.js) | Shared HDR environment, key light, and diffuse fallback. |
 | [renderer.js](renderer.js) | Lazy backend selection, initialization, and fallback. |
 | [ai-controller.js](ai-controller.js), [ai-worker.js](ai-worker.js), [ai-runtime.js](ai-runtime.js) | AI lifecycle, model evaluation, and search. |
 | [history.js](history.js), [storage.js](storage.js) | Records, SGF export, and persistence. |
@@ -117,5 +126,6 @@ shared build, including the AI runtime assets and bundled model.
 Project code is [MIT licensed](../../LICENSE). The vendored Web KaTrain engine
 has its own [MIT license](vendor/web-katrain/LICENSE). The bundled b6 network
 is CC0; external networks retain their model licenses. See
-[AI notices](../../public/go/ai-NOTICES.txt). Launch lettering uses Ma Shan
+[AI notices](../../public/go/ai-NOTICES.txt). The lighting environment is CC0;
+see [scene asset credits](assets/README.md). Launch lettering uses Ma Shan
 Zheng under SIL OFL 1.1; see [font attribution](assets/fonts/README.md).

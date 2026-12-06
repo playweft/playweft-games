@@ -16,7 +16,7 @@ export function createTableWood(invalidate, loader = new TextureLoader()) {
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.globalCompositeOperation = "soft-light";
-    ctx.globalAlpha = .7;
+    ctx.globalAlpha = .35;
     ctx.filter = "brightness(1.71)";
     ctx.save();
     ctx.translate(canvas.width / 2, canvas.height / 2);
@@ -24,7 +24,7 @@ export function createTableWood(invalidate, loader = new TextureLoader()) {
     ctx.drawImage(flow.image, -canvas.height / 2, -canvas.width / 2, canvas.height, canvas.width);
     ctx.restore();
     ctx.filter = "brightness(.907)";
-    ctx.globalAlpha = .1;
+    ctx.globalAlpha = .25;
     ctx.drawImage(detail.image, 0, 0, canvas.width, canvas.height);
     const map = new CanvasTexture(canvas);
     map.colorSpace = SRGBColorSpace;
