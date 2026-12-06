@@ -1,12 +1,15 @@
-import { CanvasTexture, MeshStandardMaterial, SRGBColorSpace, TextureLoader } from "three";
+import { CanvasTexture, MeshStandardNodeMaterial, SRGBColorSpace, TextureLoader } from "three/webgpu";
 import woodUrl from "./assets/table-texture-plywood.webp?url";
 import grainUrl from "./assets/board-grain.webp?url";
 
 export function createTableWood(invalidate, loader = new TextureLoader()) {
   // The lit surface renders near the reference's #ad754e.
   const base = "#895d44";
-  const material = new MeshStandardMaterial({ color: base, roughness: .91 });
+  const material = new MeshStandardNodeMaterial({ color: base, roughness: .91 });
+  let disposed = false;
+  material.addEventListener("dispose", () => { disposed = true; });
   Promise.all([loader.loadAsync(grainUrl), loader.loadAsync(woodUrl)]).then(([flow, detail]) => {
+    if (disposed) { flow.dispose(); detail.dispose(); return; }
     const canvas = document.createElement("canvas");
     canvas.width = 1024; canvas.height = 683;
     const ctx = canvas.getContext("2d");

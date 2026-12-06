@@ -1,4 +1,4 @@
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import limestoneUrl from "./assets/courtyard-limestone.webp?url";
 
@@ -23,17 +23,8 @@ export function createCourtyard(invalidate, loader = new THREE.TextureLoader()) 
   }
   ctx.putImageData(image, 0, 0);
   const bump = new THREE.CanvasTexture(relief);
-  const material = new THREE.MeshStandardMaterial({ map: stoneMap,
+  const material = new THREE.MeshStandardNodeMaterial({ map: stoneMap,
     roughness: .96, bumpMap: bump, bumpScale: .0012 });
-  // Wider filtering on the ground softens the distant table/bowl projections.
-  // Stones on the board keep the default, sharper contact shadow. Same sun and
-  // five hardware-PCF samples; no additional shadow map or continuous rendering.
-  material.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <shadowmap_pars_fragment>",
-      THREE.ShaderChunk.shadowmap_pars_fragment.replace("shadowRadius * texelSize.x;",
-        "shadowRadius * texelSize.x * 3.0;"));
-  };
-  material.customProgramCacheKey = () => "go-ground-soft-shadow";
   const stone = new RoundedBoxGeometry(.816, .018, .596, 2, .0035);
   const slabs = new THREE.InstancedMesh(stone, material, 17 * 17);
   slabs.receiveShadow = true;
@@ -53,7 +44,7 @@ export function createCourtyard(invalidate, loader = new THREE.TextureLoader()) 
   floor.add(slabs);
   // The tiny recessed joints expose this matte grout; their light comes from the scene.
   const grout = new THREE.Mesh(new THREE.PlaneGeometry(200, 200),
-    new THREE.MeshStandardMaterial({ color: "#cdc9bf", roughness: 1 }));
+    new THREE.MeshStandardNodeMaterial({ color: "#cdc9bf", roughness: 1 }));
   grout.rotation.x = -Math.PI / 2;
   grout.position.y = -.013;
   floor.add(grout);

@@ -1,5 +1,5 @@
 import { DataTexture, EquirectangularReflectionMapping, LinearSRGBColorSpace,
-  PMREMGenerator, RGBAFormat, UnsignedByteType } from "three";
+  RGBAFormat, UnsignedByteType } from "three/webgpu";
 
 // A continuous courtyard sky: cool overhead daylight, a broad bright opening
 // on the sun's side, and muted warm ground. Values are linear, not display RGB.
@@ -18,7 +18,7 @@ export function stoneSkyRadiance(x, y, z) {
 
 export function createStoneEnvironment(renderer) {
   // Keep the existing finish on devices without filterable render targets.
-  if (!renderer.extensions.has("EXT_color_buffer_float")) return;
+  if (renderer.backend.isWebGLBackend && !renderer.hasFeature("EXT_color_buffer_float")) return;
   const width = 128, height = 64, pixels = new Uint8Array(width * height * 4);
   for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
     const longitude = ((column + .5) / width - .5) * Math.PI * 2;
@@ -32,18 +32,11 @@ export function createStoneEnvironment(renderer) {
   const source = new DataTexture(pixels, width, height, RGBAFormat, UnsignedByteType);
   source.mapping = EquirectangularReflectionMapping;
   source.colorSpace = LinearSRGBColorSpace;
-  const generator = new PMREMGenerator(renderer);
-  let target;
-  function refresh() {
-    source.needsUpdate = true;
-    // Refill the same texture after context restoration so all material clones
-    // keep a valid shared reference. No update is needed for moves or resizing.
-    target = generator.fromEquirectangular(source, target);
-  }
-  refresh();
+  source.needsUpdate = true;
+  // Node materials let the active backend generate/cache its own PMREM. The
+  // same source is shared by board/bowl clones, with no WebGL-only generator.
   return {
-    texture: target.texture,
-    refresh,
-    dispose() { target.dispose(); generator.dispose(); source.dispose(); },
+    texture: source,
+    dispose() { source.dispose(); },
   };
 }

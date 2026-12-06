@@ -44,6 +44,15 @@ for (const game of games) {
 }
 
 export default defineConfig({
+  resolve: {
+    // Source modules let Rollup split the backends. Use one Three.js module
+    // graph for the scene, TSL and addons instead of mixing source/build copies.
+    alias: [
+      { find: /^three\/webgpu$/, replacement: resolve(import.meta.dirname, "node_modules/three/src/Three.WebGPU.js") },
+      { find: /^three\/tsl$/, replacement: resolve(import.meta.dirname, "node_modules/three/src/nodes/TSL.js") },
+      { find: /^three$/, replacement: resolve(import.meta.dirname, "node_modules/three/src/Three.js") },
+    ],
+  },
   plugins: [
     emitGamePackages({ games }),
     preserveGameUrls({ games }),

@@ -74,11 +74,26 @@ original record or become a resumable game.
 
 ## Implementation
 
+The scene uses Three.js's common renderer with node materials and TSL. WebGPU
+and WebGL 2 backends load separately: browsers without WebGPU load only WebGL 2;
+WebGPU initialization or device failure loads the fallback when needed.
+Rendering is on demand; shadow
+maps update when their casters change. Device loss rebuilds the scene, with a
+DOM board retained as a final fallback. This renderer is separate from the AI
+worker's backend selection.
+
+Vite resolves Three.js to source modules so the backends can be split without
+duplicating the shared core. The Three.js version is pinned because the backend
+module paths and node library are version-specific; verify both backends and the
+production chunk graph when upgrading.
+
 | File | Responsibility |
 | --- | --- |
 | [main.js](main.js), [start-screen.js](start-screen.js) | Game flow and launch UI. |
 | [solo.js](solo.js), [game.lua](game.lua), [rules.js](rules.js) | Local rules, room rules, and shared settings. |
 | [board-scene.js](board-scene.js), [scene-view.js](scene-view.js) | Three.js scene and loading/fallback lifecycle. |
+| [scene-materials.js](scene-materials.js) | Shared stone materials, bowl contact shading, and sunlight shadow filtering. |
+| [renderer.js](renderer.js) | Lazy backend selection, initialization, and fallback. |
 | [ai-controller.js](ai-controller.js), [ai-worker.js](ai-worker.js), [ai-runtime.js](ai-runtime.js) | AI lifecycle, model evaluation, and search. |
 | [history.js](history.js), [storage.js](storage.js) | Records, SGF export, and persistence. |
 | [record-review.js](record-review.js), [record-variation.js](record-variation.js), [record-analysis.js](record-analysis.js) | Replay, temporary variations, and analysis. |

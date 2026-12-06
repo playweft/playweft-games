@@ -1,4 +1,5 @@
-import * as THREE from "three";
+import * as THREE from "three/webgpu";
+import { createGoRenderer } from "./renderer.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { GO_BOARD_TOP, GO_VIEW_ANGLE, configureSceneCamera, projectScenePoint, projectBounds,
   sceneIntersection, boardIntersection } from "./scene-geometry.js";
@@ -10,6 +11,7 @@ import { createTableWood } from "./wooden-table.js";
 import { createGoTable, GO_TABLE_TOP } from "./table-model.js";
 import { GO_BOWL_SCALE, tableBowlPosition, bowlPickupRect, bowlStoneLayout } from "./bowl-layout.js";
 import { createStoneEnvironment } from "./stone-environment.js";
+import { createGoStoneMaterials, createBowlStoneMaterial, goShadowFilter } from "./scene-materials.js";
 import { createGoViewGesture } from "./view-gesture.js";
 import { createGoRecommendationMarker, updateGoRecommendationMarker } from "./recommendation-marker.js";
 import boardGrainUrl from "./assets/board-grain.webp?url";
@@ -31,7 +33,7 @@ function texture(draw, size = 1024) {
   return map;
 }
 
-// Calibrated under this scene's daylight to the reference's #f2ba7b midtone.
+// Keep the warm board finish while retaining grain at normal playing distance.
 function woodSurface(ctx, size, grain, color = "#fe9659") {
   const rand = random(1527);
   ctx.fillStyle = color;
@@ -49,7 +51,7 @@ function woodSurface(ctx, size, grain, color = "#fe9659") {
   if (grain) {
     ctx.save();
     ctx.globalCompositeOperation = "soft-light";
-    ctx.globalAlpha = .6;
+    ctx.globalAlpha = .9;
     ctx.filter = "brightness(1.71)";
     ctx.drawImage(grain, 0, 0, size, size);
     ctx.restore();
@@ -105,39 +107,11 @@ function bowlGroup(stoneGeometry, stoneMaterial, wood) {
   ring.rotation.x = Math.PI / 2;
   ring.position.set(-1.03, .087, 0);
   // Share the board's base finish; only the bowl's contact shading differs.
-  const pileMaterial = stoneMaterial.clone();
+  const pileMaterial = createBowlStoneMaterial(stoneMaterial);
   const pileGeometry = stoneGeometry.clone();
   for (let i = 0; i < 3; i++) {
     pileGeometry.setAttribute(`goContact${i}`, new THREE.InstancedBufferAttribute(new Float32Array(128 * 3), 3));
   }
-  // Bake contact positions, not grey stone colours. Only nearby surface
-  // patches lose some indirect light; sunlight and highlights stay intact.
-  pileMaterial.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
-      attribute vec3 goContact0;
-      attribute vec3 goContact1;
-      attribute vec3 goContact2;
-      varying float goCavity;`);
-    shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
-      goCavity = max(max(
-        1.0 - smoothstep(0.08, 0.38, distance(position, goContact0)),
-        1.0 - smoothstep(0.08, 0.38, distance(position, goContact1))),
-        1.0 - smoothstep(0.08, 0.38, distance(position, goContact2)));`);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>",
-      "#include <common>\nvarying float goCavity;");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <aomap_fragment>",
-      `#include <aomap_fragment>
-      float goOcclusion = 1.0 - 0.45 * goCavity;
-      reflectedLight.indirectDiffuse *= goOcclusion;
-      #ifdef USE_ENVMAP
-        reflectedLight.indirectSpecular *= computeSpecularOcclusion(
-          saturate(dot(geometryNormal, geometryViewDir)), goOcclusion, material.roughness);
-        #ifdef USE_CLEARCOAT
-          clearcoatSpecularIndirect *= goOcclusion;
-        #endif
-      #endif`);
-  };
-  pileMaterial.customProgramCacheKey = () => "go-bowl-contact-v2";
   const pile = new THREE.InstancedMesh(pileGeometry, pileMaterial, 128);
   pile.castShadow = pile.receiveShadow = true;
   pile.count = 0;
@@ -146,12 +120,12 @@ function bowlGroup(stoneGeometry, stoneMaterial, wood) {
   return { group, pile, lid, ring };
 }
 
-export function createGoBoardScene({ root, board, bowls: bowlElements, onUnavailable, onReady, onViewChange }) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false,
-    powerPreference: "low-power" });
+export async function createGoBoardScene({ root, board, bowls: bowlElements, onUnavailable, onReady, onViewChange,
+  forceWebGL = false }) {
+  const renderer = await createGoRenderer({ antialias: true, alpha: false,
+    powerPreference: "low-power", forceWebGL });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.5;
   const canvas = renderer.domElement;
@@ -161,13 +135,16 @@ export function createGoBoardScene({ root, board, bowls: bowlElements, onUnavail
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#ebe9e3");
   const camera = new THREE.PerspectiveCamera(30, 1, .1, 100);
-  scene.add(new THREE.HemisphereLight("#f8faff", "#b2aaa0", 1.2));
-  const sun = new THREE.DirectionalLight("#fff3da", 2.1);
+  // Keep upward-facing wood bright, with less fill washing out curved stone edges.
+  scene.add(new THREE.HemisphereLight("#f8faff", "#b2aaa0", .85));
+  const sun = new THREE.DirectionalLight("#fff3da", 2.55);
   sun.position.set(-7, 12, -8);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.radius = 4;
-  sun.shadow.intensity = .75;
+  sun.shadow.radius = 3;
+  sun.shadow.intensity = .65;
+  sun.shadow.autoUpdate = false;
+  sun.shadow.filterNode = goShadowFilter;
   sun.shadow.bias = -.00003;
   sun.shadow.normalBias = .0004;
   sun.shadow.camera.near = 10;
@@ -183,11 +160,11 @@ export function createGoBoardScene({ root, board, bowls: bowlElements, onUnavail
   scene.add(furniture);
   const table = new THREE.Group();
   scene.add(table);
-  const boardMaterial = new THREE.MeshStandardMaterial({ color: "#fe9659", roughness: .88 });
+  const boardMaterial = new THREE.MeshStandardNodeMaterial({ color: "#fe9659", roughness: .88 });
   const boardBody = mesh(new RoundedBoxGeometry(1, .026, 1, 3, .007), boardMaterial, table);
   boardBody.position.y = GO_BOARD_TOP - .013;
   const face = mesh(new THREE.PlaneGeometry(.998, .998),
-    new THREE.MeshStandardMaterial({ roughness: .8 }), table, { shadow: false });
+    new THREE.MeshStandardNodeMaterial({ roughness: .8 }), table, { shadow: false });
   face.rotation.x = -Math.PI / 2;
   face.position.y = GO_BOARD_TOP + .0001;
   const boardBounds = new THREE.Box3(new THREE.Vector3(-.5,GO_BOARD_TOP,-.5),
@@ -197,13 +174,7 @@ export function createGoBoardScene({ root, board, bowls: bowlElements, onUnavail
   const stoneEnvironment = createStoneEnvironment(renderer);
   const recommendationMarker=createGoRecommendationMarker(stoneEnvironment?.texture);
   table.add(recommendationMarker);
-  const stoneMaterials = [
-    new THREE.MeshPhysicalMaterial({ color: "#282a2a", roughness: .38,
-      specularIntensity: .7, clearcoat: .08, clearcoatRoughness: .42,
-      ...(stoneEnvironment ? { envMap: stoneEnvironment.texture, envMapIntensity: .3 } : {}) }),
-    new THREE.MeshPhysicalMaterial({ color: "#f4f0e5", roughness: .28,
-      clearcoat: .15, clearcoatRoughness: .32 }),
-  ];
+  const stoneMaterials = createGoStoneMaterials(stoneEnvironment?.texture);
   const previewMaterials = stoneMaterials.map((material, i) => {
     const preview = material.clone();
     preview.transparent = true;
@@ -225,7 +196,7 @@ export function createGoBoardScene({ root, board, bowls: bowlElements, onUnavail
     return batch;
   });
   const marker = mesh(new THREE.CircleGeometry(1, 24),
-    new THREE.MeshBasicMaterial({ color: "#fff8e9" }), table, { shadow: false });
+    new THREE.MeshBasicNodeMaterial({ color: "#fff8e9" }), table, { shadow: false });
   marker.rotation.x = -Math.PI / 2;
   marker.visible = false;
   const bowls = bowlElements.map(element => {
@@ -453,10 +424,18 @@ export function createGoBoardScene({ root, board, bowls: bowlElements, onUnavail
     const extent = 2.4;
     Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent });
     sun.shadow.camera.updateProjectionMatrix();
-    if (shadowsChanged) renderer.shadowMap.needsUpdate = true;
+    if (shadowsChanged) sun.shadow.needsUpdate = true;
     layoutKey = nextLayoutKey;
-    renderer.render(scene, camera);
-    if (!presented) { presented = true; onReady?.(); }
+    try { renderer.render(scene, camera); }
+    catch (error) {
+      console.warn("Go scene render failed", error);
+      loseRenderer({ api: renderer.backend.isWebGPUBackend ? "WebGPU" : "WebGL", reason: "render-failed" });
+      return;
+    }
+    if (!presented) {
+      presented = true;
+      onReady?.({ backend: renderer.backend.isWebGPUBackend ? "webgpu" : "webgl2" });
+    }
     if (animation) requestPaint();
   }
 
@@ -506,22 +485,18 @@ export function createGoBoardScene({ root, board, bowls: bowlElements, onUnavail
   }
   document.addEventListener("visibilitychange", resetAnimation);
   reducedMotion.addEventListener("change", resetAnimation);
-  canvas.addEventListener("webglcontextlost", event => {
-    event.preventDefault();
+  function loseRenderer(info) {
+    if (disposed || lost) return;
     lost = true;
     presented = false;
     animation = undefined;
     viewGesture.cancel();
-    onUnavailable?.();
     cancelAnimationFrame(frame); frame = undefined;
     root.classList.remove("has-scene");
     restoreHitGrid();
-  });
-  canvas.addEventListener("webglcontextrestored", () => {
-    stoneEnvironment?.refresh();
-    lost = false; boardKey = layoutKey = "";
-    requestPaint();
-  });
+    onUnavailable?.(info);
+  }
+  renderer.onDeviceLost = loseRenderer;
   requestPaint();
   function restoreHitGrid() {
     for (const bowl of bowlElements) for (const property of ["left", "top", "width", "height"]) {

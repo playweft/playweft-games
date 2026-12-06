@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MeshPhysicalMaterial, PMREMGenerator, WebGLRenderTarget } from "three";
+import { MeshPhysicalNodeMaterial } from "three/webgpu";
 import { createStoneEnvironment, stoneSkyRadiance } from "../games/go/stone-environment.js";
 
 test("sky lighting is soft, seamless, bounded and brighter above the courtyard", () => {
@@ -22,33 +22,24 @@ test("sky lighting is soft, seamless, bounded and brighter above the courtyard",
 });
 
 test("unsupported render targets retain the base finish without allocating an environment", () => {
-  assert.equal(createStoneEnvironment({ extensions: { has: () => false } }), undefined);
+  assert.equal(createStoneEnvironment({ backend: { isWebGLBackend: true }, hasFeature: () => false }), undefined);
 });
 
-test("one shared reflection survives context recovery and releases its resources", t => {
-  const calls = [], target = new WebGLRenderTarget(336, 128);
-  let source, generatorDisposals = 0, targetDisposals = 0, sourceDisposals = 0;
-  t.mock.method(PMREMGenerator.prototype, "fromEquirectangular", function(texture, previous) {
-    source = texture;
-    calls.push({ previous, version: source.version });
-    return target;
-  });
-  t.mock.method(PMREMGenerator.prototype, "dispose", () => { generatorDisposals++; });
-  const environment = createStoneEnvironment({ extensions: { has: () => true } });
-  source.addEventListener("dispose", () => { sourceDisposals++; });
-  target.addEventListener("dispose", () => { targetDisposals++; });
-  const board = new MeshPhysicalMaterial({ envMap: environment.texture });
-  const bowl = board.clone(), preview = board.clone();
-  assert.equal(source.image.data.byteLength, 128 * 64 * 4, "small CPU source, no downloaded HDR");
-  assert.equal(calls.length, 1);
-  environment.refresh();
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].previous, target, "refill the existing GPU target on recovery");
-  assert.ok(calls[1].version > calls[0].version);
-  for (const material of [board, bowl, preview]) {
-    assert.equal(material.envMap, target.texture);
-    material.dispose();
+test("node materials share one small sky source on either backend and release it on teardown", () => {
+  for (const backend of [{ isWebGPUBackend: true }, { isWebGLBackend: true }]) {
+    const environment = createStoneEnvironment({ backend, hasFeature: () => true });
+    const source = environment.texture;
+    let disposals = 0;
+    source.addEventListener("dispose", () => { disposals++; });
+    const board = new MeshPhysicalNodeMaterial({ envMap: source });
+    const bowl = board.clone(), preview = board.clone();
+    assert.equal(source.image.data.byteLength, 128 * 64 * 4, "small CPU source, no downloaded HDR");
+    assert.ok(source.version > 0);
+    for (const material of [board, bowl, preview]) {
+      assert.equal(material.envMap, source);
+      material.dispose();
+    }
+    environment.dispose();
+    assert.equal(disposals, 1);
   }
-  environment.dispose();
-  assert.deepEqual([generatorDisposals, targetDisposals, sourceDisposals], [1, 1, 1]);
 });
