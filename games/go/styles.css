@@ -1,14 +1,7 @@
-@import "../../src/base.css";
-@import "../../src/components/round-icon-button.css";
 @import "../../src/components/game-header.css";
-@import "./start-screen.css";
 @import "./result-dialog.css";
 @import "./board-scene.css";
 @import "./record-review.css";
-
-body {
-  background: #eeece6;
-}
 
 .game-back,
 .game-back-spacer {
@@ -20,11 +13,6 @@ body {
 
 .game-back {
   margin-left: -12px;
-}
-
-button:focus-visible,
-a:focus-visible {
-  outline-color: #526c7b;
 }
 
 .game-back-spacer {

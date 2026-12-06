@@ -20,8 +20,19 @@ test("production loads neither backend in the lobby and keeps backend downloads 
     assert.ok(chunk, `${name} remains a separate production chunk`);
     return chunk;
   };
-  const home = find("go"), scene = find("board-scene");
+  const home = find("go"), runtime = find("runtime"), scene = find("board-scene");
   const gpu = find("WebGPUBackend"), gl = find("WebGLBackend");
+  const homeFiles = dependencies(home.fileName);
+  assert.equal(homeFiles.has(runtime.fileName), false, "match controls warm only after load");
+  const homeModules = [...homeFiles].flatMap(file => Object.keys(byFile.get(file)?.modules ?? {}));
+  for (const module of ["runtime.js", "solo.js", "history.js", "record-review.js", "result-dialog.js", "scene-view.js"]) {
+    assert.equal(homeModules.some(id => id.endsWith(`/games/go/${module}`)), false, `${module} stays out of the entry`);
+  }
+  for (const file of homeFiles) {
+    for (const css of byFile.get(file)?.viteMetadata?.importedCss ?? []) {
+      assert.equal(runtime.viteMetadata?.importedCss?.has(css), false, "match CSS is not an entry stylesheet");
+    }
+  }
   for (const entry of [home, scene]) {
     const files = dependencies(entry.fileName);
     assert.equal(files.has(gpu.fileName), false);

@@ -74,6 +74,13 @@ original record or become a resumable game.
 
 ## Implementation
 
+The entry loads only the launch UI, platform bridge and archive summary. Match
+controls, rules, replay UI and their styles live in `runtime.js`. A shared import
+starts in a new task after `window.load`, so warming does not extend the iframe's
+load event. Early user actions wait for that same import; failed warming can be
+retried. Downloading the module does not start timers, create a scene or start
+an AI worker. The runtime is initialized once on the first action or room update.
+
 The scene uses Three.js's common renderer with node materials and TSL. WebGPU
 and WebGL 2 backends load separately: browsers without WebGPU load only WebGL 2;
 WebGPU initialization or device failure loads the fallback when needed.
@@ -97,14 +104,15 @@ production chunk graph when upgrading.
 
 | File | Responsibility |
 | --- | --- |
-| [main.js](main.js), [start-screen.js](start-screen.js) | Game flow and launch UI. |
+| [main.js](main.js), [start-screen.js](start-screen.js) | Launch UI, platform connection and runtime handoff. |
+| [runtime-loader.js](runtime-loader.js), [runtime.js](runtime.js) | Post-load warming and match controls. |
 | [solo.js](solo.js), [game.lua](game.lua), [rules.js](rules.js) | Local rules, room rules, and shared settings. |
 | [board-scene.js](board-scene.js), [scene-view.js](scene-view.js) | Three.js scene and loading/fallback lifecycle. |
 | [scene-materials.js](scene-materials.js) | Shared stone materials, bowl contact shading, and sunlight shadow filtering. |
 | [scene-lighting.js](scene-lighting.js) | Shared HDR environment, key light, and diffuse fallback. |
 | [renderer.js](renderer.js) | Lazy backend selection, initialization, and fallback. |
 | [ai-controller.js](ai-controller.js), [ai-worker.js](ai-worker.js), [ai-runtime.js](ai-runtime.js) | AI lifecycle, model evaluation, and search. |
-| [history.js](history.js), [storage.js](storage.js) | Records, SGF export, and persistence. |
+| [history-store.js](history-store.js), [history.js](history.js), [storage.js](storage.js) | Archive summaries, records, SGF export and persistence. |
 | [record-review.js](record-review.js), [record-variation.js](record-variation.js), [record-analysis.js](record-analysis.js) | Replay, temporary variations, and analysis. |
 | [playweft.json](playweft.json) | Package identity and room configuration. |
 

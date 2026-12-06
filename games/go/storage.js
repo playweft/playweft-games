@@ -1,5 +1,5 @@
 import { initializeGameStorage } from "../../src/game-storage-ui.js";
-import { GO_HISTORY_KEY } from "./history.js";
+import { GO_HISTORY_KEY } from "./history-store.js";
 
 export function initializeGoStorage(bridge) {
   // Choose one authority. Do not import or delete saves from another backend.

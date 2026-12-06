@@ -1,0 +1,6 @@
+@import "../../src/base.css";
+@import "../../src/components/round-icon-button.css";
+@import "./start-screen.css";
+
+body { background: #eeece6; }
+button:focus-visible, a:focus-visible { outline-color: #526c7b; }
