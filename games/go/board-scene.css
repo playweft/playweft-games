@@ -3,40 +3,7 @@
   isolation: isolate;
 }
 
-.go-scene-loader {
-  display: none;
-}
-
-.scene-loading > :not(.go-scene-loader) {
-  visibility: hidden;
-}
-
-.scene-loading .go-scene-loader {
-  position: fixed;
-  z-index: 2;
-  inset: 0;
-  display: grid;
-  background: #eeece6;
-  place-items: center;
-}
-
-.go-scene-loader span {
-  width: 30px;
-  height: 30px;
-  border: 3px solid #d0c8bc;
-  border-top-color: #906d4d;
-  border-radius: 50%;
-  opacity: 0;
-  animation: go-scene-loader-in 120ms ease 180ms forwards,
-    go-scene-loader-spin 800ms linear infinite;
-}
-
-@keyframes go-scene-loader-in { to { opacity: 1; } }
-@keyframes go-scene-loader-spin { to { transform: rotate(360deg); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .go-scene-loader span { animation: none; opacity: 1; }
-}
+.scene-loading > * { visibility: hidden; }
 
 .go-scene {
   position: fixed;

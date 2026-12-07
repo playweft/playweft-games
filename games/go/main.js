@@ -4,11 +4,16 @@ import { createGoHistoryStore, latestGoResumeRecord, goResumeModeLabel } from ".
 import { createPlayweftClient } from "../../src/playweft-client.js";
 import { initializeGoStorage } from "./storage.js";
 import { createStartScreen } from "./start-screen.js";
+import { createGoLoadingScreen } from "./loading-screen.js";
 import { createGoRuntimeLoader } from "./runtime-loader.js";
 import "../../src/game-storage.css";
 import "./home.css";
 
 const root = document.querySelector("#start-screen");
+const loadingScreen = createGoLoadingScreen({
+  root: document.querySelector("#loading-screen"),
+  content: [root, document.querySelector("#game-screen"), document.querySelector(".game-header")],
+});
 const isStandalone = window.parent === window;
 const loader = createGoRuntimeLoader();
 let platform, historyStorage, room, runtime, initializing, busy = false, closed = false;
@@ -56,7 +61,7 @@ function getRuntime() {
   return initializing ??= Promise.all([ready, loader.get()]).then(([, module]) => {
     if (closed) throw new Error("Go page closed");
     runtime = module.createGoRuntime({ client, isStandalone, platform, room,
-      startScreen, historyStore, historyStorage });
+      startScreen, historyStore, historyStorage, loadingScreen });
     root.removeAttribute("aria-busy");
     for (const [method, args] of notifications.splice(0)) runtime[method](...args);
     return runtime;
@@ -76,9 +81,12 @@ async function run(method, ...args) {
   loadError = "";
   busy = true;
   renderHome();
+  const entering = ["resumeHistoryRecord", "startConfiguredGame", "createOnlineRoom"].includes(method);
+  loadingScreen.set("entry", entering || !runtime,
+    method === "resumeHistoryRecord" ? "正在恢复对局…" : "正在准备对局…");
   try { await (await getRuntime())[method](...args); }
   catch (error) { showLoadError(error); }
-  finally { busy = false; renderHome(); }
+  finally { loadingScreen.set("entry", false); busy = false; renderHome(); }
 }
 
 function forward(method, ...args) {

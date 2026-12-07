@@ -1,22 +1,15 @@
 import { stoneDragPoint } from "./stone-drag.js";
 
 export function createGoSceneView({ root, load = () => import("./board-scene.js"),
-  onUnavailable, ...elements }) {
+  onUnavailable, onPending = () => {}, ...elements }) {
   const view = root.ownerDocument.defaultView;
-  const indicator = root.ownerDocument.createElement("div");
-  indicator.className = "go-scene-loader";
-  indicator.setAttribute("role", "status");
-  indicator.setAttribute("aria-label", "正在准备棋盘");
-  indicator.innerHTML = '<span aria-hidden="true"></span>';
-  indicator.hidden = true;
-  root.append(indicator);
   let scene, loading, module, visible = false, ready = false, failed = false, timer;
   let generation = 0, forceWebGL = false, disposed = false;
 
   function pending(value) {
     root.classList.toggle("scene-loading", value);
     root.setAttribute("aria-busy", String(value));
-    indicator.hidden = !value;
+    onPending(value);
   }
   function clearTimer() { view.clearTimeout(timer); timer = undefined; }
   function waitForRecovery() {

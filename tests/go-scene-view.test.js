@@ -13,13 +13,13 @@ function harness() {
   browser.setTimeout = callback => { timer=callback; return 1; };
   browser.clearTimeout = () => { timer=undefined; };
   browser.queueMicrotask = callback => Promise.resolve().then(callback);
-  const visible = [];
+  const visible = [], pending = [];
   const scene = { setVisible: value => visible.push(value), getIntersection: () => ({ row:2,column:3 }),
     dispose: () => { disposed++; } };
-  const view = createGoSceneView({ root,
+  const view = createGoSceneView({ root, onPending: value => pending.push(value),
     load: () => { calls++; return new Promise((yes,no) => { resolve=yes;reject=no; }); },
   });
-  return { root,view,visible,get options(){return options;},get calls(){return calls;},
+  return { root,view,visible,pending,get options(){return options;},get calls(){return calls;},
     resolve({ asynchronous = false } = {}) { resolve({createGoBoardScene: config => {
       created++; options=config;
       return asynchronous ? new Promise(yes => initializers.push(() => yes(scene))) : scene;
@@ -45,9 +45,11 @@ test("the old board stays covered until the first rendered frame, not merely the
     h.view.setVisible(true);
     assert.ok(h.root.classList.contains("scene-loading"));
     assert.equal(h.root.getAttribute("aria-busy"),"true");
+    assert.equal(h.pending.at(-1),true,"the shared loading page follows scene preparation");
     h.resolve(); await flush();
     assert.ok(h.root.classList.contains("scene-loading"));
     h.options.onReady();
+    assert.equal(h.pending.at(-1),false,"only the first rendered frame releases scene loading");
     assert.equal(h.root.classList.contains("scene-loading"),false);
     h.view.setVisible(false); h.view.setVisible(true);
     assert.equal(h.calls,1);

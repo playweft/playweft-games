@@ -80,6 +80,9 @@ starts in a new task after `window.load`, so warming does not extend the iframe'
 load event. Early user actions wait for that same import; failed warming can be
 retried. Downloading the module does not start timers, create a scene or start
 an AI worker. The runtime is initialized once on the first action or room update.
+Entering or resuming a match immediately fades to one loading page. Module,
+AI and first-frame preparation share it, with progress text below the spinner;
+errors return to the previous screen and use the existing toast.
 
 The scene uses Three.js's common renderer with node materials and TSL. WebGPU
 and WebGL 2 backends load separately: browsers without WebGPU load only WebGL 2;

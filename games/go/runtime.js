@@ -67,7 +67,7 @@ import "./styles.css";
 import bowlArt from "./assets/stone-bowl.svg?raw";
 
 export function createGoRuntime({ client, isStandalone, platform, room: initialRoom,
-  startScreen, historyStore, historyStorage }) {
+  startScreen, historyStore, historyStorage, loadingScreen }) {
   const elements = {
     startScreen: document.querySelector("#start-screen"),
     gameScreen: document.querySelector("#game-screen"),
@@ -216,6 +216,7 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
   let setupSource = "new";
   let selectedResumeRecordId = "";
   let startingAi = false;
+  let restoringRecord = false;
   let aiStatus = { phase: "idle" };
   let shownAiError = false;
   let actionFeedbackTimer;
@@ -344,22 +345,17 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
       shownAiError = true;
       aiErrorDialog.setOpen(true);
     }
+    if (startingAi) {
+      loadingScreen.set("match", true, aiStatus.phase === "loading" ? message : "正在准备对局…");
+      startScreen.setStatus("");
+      return;
+    }
     if (isAiMenu()) {
       if (setupDialog.isOpen && aiStatus.phase === "error") {
         showSetupFeedback(message, "error");
         return;
       }
-      startScreen.setStatus(
-        startingAi
-          ? message || "正在准备对局…"
-          : aiStatus.phase === "error"
-            ? message
-            : "",
-      );
-      return;
-    }
-    if (menuVisible && startingAi) {
-      startScreen.setStatus(message || "正在准备对局…");
+      startScreen.setStatus(aiStatus.phase === "error" ? message : "");
       return;
     }
     if (state?.phase === "setup" && elements.opponentSetting.value === "ai") {
@@ -440,6 +436,7 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
     board: elements.board,
     bowls: elements.bowls,
     onUnavailable: () => stoneDrag.cancel(),
+    onPending: pending => loadingScreen.set("scene", pending, "正在准备棋盘…"),
     onViewChange() {
       stoneDrag.cancel();
       clearPendingMove();
@@ -448,6 +445,8 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
 
   function renderStartScreen(message = "") {
     if (menuVisible) stoneDrag.cancel();
+    loadingScreen.set("room", creatingRoom || (menuVisible && Boolean(roomState)),
+      creatingRoom ? "正在创建房间…" : "等待房间开始…");
     elements.gameScreen.hidden = menuVisible;
     sceneView.setVisible(!menuVisible);
     elements.gameBack.hidden = menuVisible || playMode !== "solo";
@@ -472,7 +471,7 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
       resumeId: record?.id,
       resumeLabel: record ? goResumeModeLabel(record) : "",
       starting: startingAi,
-      message: message || (roomState ? "等待房间开始…" : ""),
+      message,
     });
   }
 
@@ -485,6 +484,7 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
   }
 
   function showStartScreen() {
+    loadingScreen.set("match", false);
     persistSoloResumeSnapshot();
     recordReview.close();
     reviewingRecord = undefined;
@@ -606,6 +606,7 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
       playMode === "solo" &&
       message.state.phase === "setup";
     renderStartScreen();
+    if (message.state.phase !== "setup") loadingScreen.set("match", false);
     clearPendingMove();
     playerId = playMode === "solo" ? "solo-player-1" : message.playerId;
     state = message.state;
@@ -668,6 +669,8 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
 
   function handleError(error, code, requestId) {
     if (menuVisible) {
+      if (requestId === pendingAction?.requestId) pendingAction = undefined;
+      loadingScreen.set("match", false);
       renderStartScreen(translateError(error, code));
       return;
     }
@@ -683,6 +686,7 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
       return;
     }
     if (pendingAction && requestId === pendingAction.requestId) {
+      if (pendingAction.type === "start") loadingScreen.set("match", false);
       pendingAction = undefined;
       if (
         state?.phase === "scoring" &&
@@ -787,13 +791,14 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
     clearSetupFeedback();
     if (setupSource === "resume") {
       if (playMode === "solo" && selectedResumeRecordId) {
-        resumeHistoryRecord(selectedResumeRecordId);
-        return;
+        return resumeHistoryRecord(selectedResumeRecordId);
       }
       showSetupFeedback("这份棋谱暂时无法在房间中续下", "error");
       return;
     }
     const settings = readSetupSettings();
+    setSetupOpen(false);
+    loadingScreen.set("match", true, "正在准备对局…");
     if (playMode === "solo" && settings.opponent === "ai") {
       startingAi = true;
       render(state);
@@ -802,6 +807,7 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
         await goAi.prepare(settings.size, settings.aiModel);
       } catch {
         startingAi = false;
+        loadingScreen.set("match", false);
         render(state);
         renderAiFeedback();
         return;
@@ -818,11 +824,12 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
       false,
     );
     if (!sent) {
-      showSetupFeedback("尚未连接 Playweft 房间", "error");
+      loadingScreen.set("match", false);
+      if (menuVisible) startScreen.setStatus("尚未连接 Playweft 房间");
+      else { setSetupOpen(true); showSetupFeedback("尚未连接 Playweft 房间", "error"); }
       return;
     }
-    showSetupFeedback("正在创建对局…", "pending");
-    setSetupOpen(false);
+    loadingScreen.set("match", true, "正在开始对局…");
   }
   elements.setupForm.addEventListener("input", (event) => {
     if (event.target.name === "setupSource") {
@@ -1005,6 +1012,7 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
     renderHistory();
   });
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && loadingScreen.active) return;
     if (event.key === "Escape") stoneDrag.cancel();
     if (event.key === "Escape" && isSetupMenu()) {
       event.preventDefault();
@@ -2083,57 +2091,56 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
   }
 
   async function resumeHistoryRecord(recordId) {
-    if (playMode !== "solo" || pendingAction || startingAi) return;
-    persistSoloResumeSnapshot();
-    const record = historyStore.load().find((entry) => entry.id === recordId);
-    const resumedAt = Date.now();
-    const resumedState = restoreGoResumeState(record, resumedAt);
-    if (!record?.matchId || !resumedState) {
-      if (menuVisible) renderStartScreen();
-      renderHistory();
-      return;
-    }
-    if (resumedState.settings.opponent === "ai") {
-      startingAi = true;
-      if (menuVisible) renderStartScreen();
-      goAi.cancel();
-      try {
-        resumedState.settings.aiModel = resolveGoAiModelId(
-          resumedState.settings.aiModel,
-        );
-        resumedState.playerNames = ["你", goAiPlayerName(resumedState.settings)];
-        await goAi.prepare(
-          resumedState.board.length,
-          resumedState.settings.aiModel,
-        );
-      } catch {
-        startingAi = false;
-        if (menuVisible) {
-          renderStartScreen("AI 准备失败，请再次点击“继续对局”重试");
-          return;
-        }
-        renderAiFeedback();
-        showActionError("AI 准备失败，请再次点击“继续对局”重试");
+    if (playMode !== "solo" || pendingAction || startingAi || restoringRecord) return;
+    restoringRecord = true;
+    const fromHistory = elements.historyPanel.open;
+    setHistoryOpen(false);
+    setSetupOpen(false);
+    loadingScreen.set("match", true, "正在恢复对局…");
+    try {
+      await loadingScreen.present();
+      persistSoloResumeSnapshot();
+      const record = historyStore.load().find(entry => entry.id === recordId);
+      const resumedAt = Date.now();
+      const resumedState = restoreGoResumeState(record, resumedAt);
+      if (!record?.matchId || !resumedState) {
+        if (menuVisible) renderStartScreen("这份棋谱暂时无法继续");
+        if (fromHistory) setHistoryOpen(true);
         return;
       }
+      if (resumedState.settings.opponent === "ai") {
+        startingAi = true;
+        if (menuVisible) renderStartScreen();
+        goAi.cancel();
+        try {
+          resumedState.settings.aiModel = resolveGoAiModelId(resumedState.settings.aiModel);
+          resumedState.playerNames = ["你", goAiPlayerName(resumedState.settings)];
+          await goAi.prepare(resumedState.board.length, resumedState.settings.aiModel);
+        } catch {
+          startingAi = false;
+          if (menuVisible) renderStartScreen("AI 准备失败，请再次点击“继续对局”重试");
+          else {
+            renderAiFeedback();
+            showActionError("AI 准备失败，请再次点击“继续对局”重试");
+          }
+          if (fromHistory) setHistoryOpen(true);
+          return;
+        }
+        startingAi = false;
+      }
+      localMatchId = record.matchId;
+      const moveVersions = record.moves.map(move => Number(move.version) || 0);
+      localVersion = Math.max(0, Number(record.lastVersion) || 0, ...moveVersions);
+      replayGameKey = `${record.matchId}:${resumedState.round ?? record.round ?? 1}`;
+      replayFrames = goRecordToReplayFrames(record);
+      hideReplayImmediately();
+      handleState({ playerId: "solo-player-1", state: resumedState, events: [],
+        matchId: localMatchId, version: localVersion, serverTime: resumedAt });
+    } finally {
       startingAi = false;
+      restoringRecord = false;
+      loadingScreen.set("match", false);
     }
-
-    localMatchId = record.matchId;
-    const moveVersions = record.moves.map((move) => Number(move.version) || 0);
-    localVersion = Math.max(0, Number(record.lastVersion) || 0, ...moveVersions);
-    replayGameKey = `${record.matchId}:${resumedState.round ?? record.round ?? 1}`;
-    replayFrames = goRecordToReplayFrames(record);
-    hideReplayImmediately();
-    setHistoryOpen(false);
-    handleState({
-      playerId: "solo-player-1",
-      state: resumedState,
-      events: [],
-      matchId: localMatchId,
-      version: localVersion,
-      serverTime: resumedAt,
-    });
   }
 
   function openHistoryReview(recordId) {
