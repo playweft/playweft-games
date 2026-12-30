@@ -1,17 +1,19 @@
 import * as THREE from "three/webgpu";
+import { uniform } from "three/tsl";
 import { createGoRenderer } from "./renderer.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { GO_BOARD_TOP, GO_VIEW_ANGLE, configureSceneCamera, projectScenePoint, projectBounds,
   sceneIntersection, boardIntersection } from "./scene-geometry.js";
 import { stoneDragPoint } from "./stone-drag.js";
 import { createGoStoneGeometry, STONE_TOP, STONE_BOTTOM, stoneLandingPose } from "./stone-shape.js";
+import { createGoCaptureStones, goCaptureTransition } from "./capture-stones.js";
 import { stoneRadius } from "./stone-size.js";
 import { createCourtyard } from "./courtyard.js";
 import { createTableWood } from "./wooden-table.js";
 import { createGoTable, GO_TABLE_TOP } from "./table-model.js";
 import { GO_BOWL_SCALE, tableBowlPosition, bowlPickupRect, bowlStoneLayout } from "./bowl-layout.js";
 import { createGoLighting } from "./scene-lighting.js";
-import { createGoStoneMaterials, createBowlStoneMaterial } from "./scene-materials.js";
+import { createGoStoneMaterials, createBowlStoneMaterial, createGoShadowFilter } from "./scene-materials.js";
 import { createGoViewGesture } from "./view-gesture.js";
 import { createGoRecommendationMarker, updateGoRecommendationMarker } from "./recommendation-marker.js";
 import boardGrainUrl from "./assets/board-grain.webp?url";
@@ -138,7 +140,9 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
   const camera = new THREE.PerspectiveCamera(30, 1, .1, 100);
   let assetsReady = false, presented = false;
   const assets = new THREE.LoadingManager(() => { assetsReady = true; requestPaint(); });
-  const lighting = createGoLighting(scene, renderer, { environmentUrl, manager: assets, invalidate: requestPaint });
+  const fadingShadows = uniform(0);
+  const lighting = createGoLighting(scene, renderer, { environmentUrl, manager: assets,
+    shadowFilter: createGoShadowFilter(fadingShadows), invalidate: requestPaint });
   const { sun } = lighting;
 
   const textureLoader = new THREE.TextureLoader(assets);
@@ -182,6 +186,7 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
     table.add(batch);
     return batch;
   });
+  const captures = createGoCaptureStones({ parent: table, geometry: stoneGeometry, materials: stoneMaterials, fadingShadows });
   const marker = mesh(new THREE.CircleGeometry(1, 24),
     new THREE.MeshBasicNodeMaterial({ color: "#fff8e9" }), table, { shadow: false });
   marker.rotation.x = -Math.PI / 2;
@@ -198,7 +203,7 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
   let viewport;
   let viewAngle = GO_VIEW_ANGLE;
   let grainImage, grainDirty = false;
-  let previousPieces = [], animation;
+  let previousPieces = [], previousMove, previousGameKey, animation;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
   const landscape = window.matchMedia("(orientation: landscape)");
@@ -258,7 +263,8 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
       face.material.map = boardTexture(size, grainImage);
       face.material.needsUpdate = true;
     }
-    const key = [...board.children].map(p => p.dataset.piece || "0").join("") +
+    const move = Number(board.dataset.moveNumber), gameKey = board.dataset.gameKey;
+    const key = `${gameKey}:${move}:` + [...board.children].map(p => p.dataset.piece || "0").join("") +
       ":" + board.querySelector(".is-last-move")?.getAttribute("aria-label");
     const isLandscape = landscape.matches;
     const reviewing = root.classList.contains("is-record-review");
@@ -274,14 +280,24 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
       configureSceneCamera(camera, cameraRect, viewport, { boardFit, viewAngle, fitRect });
       furniture.rotation.y = isLandscape ? Math.PI / 2 : 0;
     }
-    if (animation && board.dataset.animateMoves === "false") { animation = undefined; boardKey = ""; }
+    let capturesCleared = false;
+    if (board.dataset.animateMoves === "false" || reducedMotion.matches) {
+      if (animation) { animation = undefined; boardKey = ""; }
+      capturesCleared = captures.clear();
+    }
     // Camera gestures only update projection and hit targets. Stationary stone
     // buffers and the sun's shadow map remain reusable throughout the gesture.
     const rebuild = key !== boardKey;
-    let shadowsChanged = rebuild;
+    let shadowsChanged = rebuild || capturesCleared;
     if (rebuild) {
       const pieces = [...board.children].map(point => Number(point.dataset.piece) || 0);
       const lastIndex = [...board.children].findIndex(point => point.classList.contains("is-last-move"));
+      const transition = goCaptureTransition({ before: previousPieces, after: pieces, lastIndex,
+        gameKey, previousGameKey, move, previousMove,
+        enabled: board.dataset.animateMoves !== "false" && !reducedMotion.matches });
+      if (!transition.consecutive) captures.clear();
+      captures.add(transition.captured, size, now);
+      captures.removeOccupied(pieces);
       const animateMove = previousPieces.length === pieces.length && lastIndex >= 0 &&
         previousPieces[lastIndex] === 0 && pieces[lastIndex] > 0 &&
         board.dataset.animateMoves !== "false" && !reducedMotion.matches;
@@ -316,6 +332,8 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
         batch.instanceMatrix.needsUpdate = true;
       });
       previousPieces = pieces;
+      previousMove = move;
+      previousGameKey = gameKey;
       boardKey = key;
     }
     if (animation) {
@@ -335,6 +353,8 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
       shadowsChanged = true;
       if (pose.settled) animation = undefined;
     }
+    const captureFrame = captures.update(now);
+    shadowsChanged ||= captureFrame.changed;
     const recommendedPoint=reviewing ? board.querySelector(".is-ai-first") : null;
     const recommendedIndex=recommendedPoint?.dataset.piece==="0" ? [...board.children].indexOf(recommendedPoint) : -1;
     updateGoRecommendationMarker(recommendationMarker,recommendedIndex,size);
@@ -423,12 +443,12 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
       presented = true;
       onReady?.({ backend: renderer.backend.isWebGPUBackend ? "webgpu" : "webgl2" });
     }
-    if (animation) requestPaint();
+    if (animation || captureFrame.active) requestPaint();
   }
 
   const observer = new MutationObserver(requestPaint);
   observer.observe(board, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ["data-piece", "class", "data-animate-moves"] });
+    attributeFilter: ["data-piece", "class", "data-animate-moves", "data-game-key", "data-move-number"] });
   for (const bowl of bowlElements) {
     observer.observe(bowl, { attributes: true, attributeFilter: ["class"] });
   }
@@ -468,6 +488,7 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
   window.addEventListener("blur", clearHover);
   function resetAnimation() {
     animation = undefined; boardKey = "";
+    captures.clear();
     requestPaint();
   }
   document.addEventListener("visibilitychange", resetAnimation);
@@ -477,6 +498,7 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
     lost = true;
     presented = false;
     animation = undefined;
+    captures.clear();
     viewGesture.cancel();
     cancelAnimationFrame(frame); frame = undefined;
     root.classList.remove("has-scene");
@@ -507,6 +529,7 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
     setVisible(next) {
       if (next !== visible) {
         animation = undefined; previousPieces = []; boardKey = "";
+        captures.clear();
         hoveredPoint = undefined;
       }
       visible = next;
@@ -532,6 +555,7 @@ export async function createGoBoardScene({ root, board, bowls: bowlElements, onU
       window.removeEventListener("blur", clearHover);
       document.removeEventListener("visibilitychange", resetAnimation);
       reducedMotion.removeEventListener("change", resetAnimation);
+      captures.dispose();
       const geometries = new Set(), materials = new Set(), maps = new Set();
       scene.traverse(object => {
         if (object.geometry) geometries.add(object.geometry);

@@ -1522,6 +1522,8 @@ export function createGoRuntime({ client, isStandalone, platform, room: initialR
           lastEvent: selectedReplayFrame.lastEvent,
         }
       : nextState;
+    elements.board.dataset.gameKey = replayGameKey;
+    elements.board.dataset.moveNumber = String(boardState.moves);
     elements.board.dataset.animateMoves = String(
       animateMove || (!isReplayOpen() && nextState.phase === "playing"),
     );

@@ -100,6 +100,14 @@ Stones use opaque, non-metallic slate/shell-inspired finishes, including the
 same base finish in the bowls. These are real-time approximations, not measured
 material calibration or full global illumination.
 
+Captured stones remain visible for 70 ms, lift along the board normal, and
+fade during the second half of a 300 ms animation. Their size and orientation
+remain fixed. Two reusable instance batches hold these visual remnants;
+the rules free captured points immediately. Undo, record navigation, visibility
+changes and reduced motion clear the remnants. Only the brief fade reads
+caster opacity from the existing shadow map; idle shadows retain the depth-only
+filter and rendering returns to demand-driven updates.
+
 Vite resolves Three.js to source modules so the backends can be split without
 duplicating the shared core. The Three.js version is pinned because the backend
 module paths and node library are version-specific; verify both backends and the
@@ -113,6 +121,7 @@ production chunk graph when upgrading.
 | [board-scene.js](board-scene.js), [scene-view.js](scene-view.js) | Three.js scene and loading/fallback lifecycle. |
 | [scene-materials.js](scene-materials.js) | Shared stone materials, bowl contact shading, and sunlight shadow filtering. |
 | [scene-lighting.js](scene-lighting.js) | Shared HDR environment, key light, and diffuse fallback. |
+| [capture-stones.js](capture-stones.js) | Capture transition detection, temporary instances and lift/fade timing. |
 | [renderer.js](renderer.js) | Lazy backend selection, initialization, and fallback. |
 | [ai-controller.js](ai-controller.js), [ai-worker.js](ai-worker.js), [ai-runtime.js](ai-runtime.js) | AI lifecycle, model evaluation, and search. |
 | [history-store.js](history-store.js), [history.js](history.js), [storage.js](storage.js) | Archive summaries, records, SGF export and persistence. |

@@ -5,7 +5,7 @@ import { goShadowFilter } from "./scene-materials.js";
 // One HDR environment supplies both diffuse illumination and reflections for
 // every physical material. The image is lighting data, not a background.
 export function createGoLighting(scene, renderer, { environmentUrl, manager,
-  invalidate = () => {}, loader = new HDRLoader(manager) } = {}) {
+  shadowFilter = goShadowFilter, invalidate = () => {}, loader = new HDRLoader(manager) } = {}) {
   let environment, disposed = false;
   scene.environment = null;
   scene.environmentIntensity = .08;
@@ -32,7 +32,7 @@ export function createGoLighting(scene, renderer, { environmentUrl, manager,
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.radius = 1.6;
   sun.shadow.autoUpdate = false;
-  sun.shadow.filterNode = goShadowFilter;
+  sun.shadow.filterNode = shadowFilter;
   sun.shadow.bias = -.00003;
   // Less than one shadow texel prevents curved receivers shadowing themselves.
   sun.shadow.normalBias = .0018;
